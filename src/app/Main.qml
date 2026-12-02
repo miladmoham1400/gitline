@@ -23,5 +23,15 @@ Window {
         headSummary: appViewModel.headSummary
         headName: appViewModel.headName
         gitUnavailable: appViewModel.gitUnavailable
+        repositoryPath: appViewModel.repositoryPath
+        operationName: appViewModel.operationName
+        repositoryTabs: appViewModel.repositoryTabs
+        sidebarRows: appViewModel.sidebarRows
+        activeRepository: appViewModel.activeRepository
+        sidebarVisible: appViewModel.sidebarVisible
+        onRepositoryOpenRequested: appViewModel.openRepository(path)
+        onRepositoryActivateRequested: appViewModel.activateRepository(tabId)
+        onRepositoryCloseRequested: appViewModel.closeRepository(tabId)
+        onSidebarToggleRequested: appViewModel.toggleSidebar()
     }
 }

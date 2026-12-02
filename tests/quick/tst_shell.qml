@@ -34,6 +34,19 @@ Item {
             shell.viewState = Qt.binding(function() { return shell.designPreview ? "ready" : "empty" })
         }
 
+        function test_openPathIsForwarded() {
+            var input = findChild(shell, "repositoryPathInput")
+            verify(input !== null)
+            var requestedPath = ""
+            function receive(path) { requestedPath = path }
+            shell.repositoryOpenRequested.connect(receive)
+            input.text = "/workspace/repo with spaces"
+            input.accepted()
+            compare(requestedPath, "/workspace/repo with spaces")
+            compare(input.text, "")
+            shell.repositoryOpenRequested.disconnect(receive)
+        }
+
         function test_sidebarAdaptsToNarrowWorkspace() {
             var sidebar = findChild(shell, "repositorySidebar")
             shell.designPreview = true

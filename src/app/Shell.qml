@@ -6,6 +6,16 @@ Rectangle {
     property string backendVersion
     property string headSummary
     property string headName
+    property string repositoryPath
+    property string operationName
+    property var repositoryTabs: []
+    property var sidebarRows: []
+    property int activeRepository: 0
+    property bool sidebarVisible: false
+    signal repositoryOpenRequested(string path)
+    signal repositoryActivateRequested(int tabId)
+    signal repositoryCloseRequested(int tabId)
+    signal sidebarToggleRequested()
     property bool gitUnavailable: false
     readonly property alias displayedHead: headLabel.text
     readonly property alias gitUnavailableShown: gitNotice.visible
@@ -72,12 +82,30 @@ Rectangle {
 
                 ShellButton {
                     theme: theme
+                    visible: !shell.designPreview && (shell.viewState === "repository" || shell.viewState === "unborn")
+                    label: shell.sidebarVisible ? qsTr("Hide refs") : qsTr("Show refs")
+                    onTriggered: shell.sidebarToggleRequested()
+                }
+
+                ShellButton {
+                    theme: theme
                     label: shell.light ? qsTr("Dark theme") : qsTr("Light theme")
                     onTriggered: shell.light = !shell.light
                 }
             }
 
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.line }
+        }
+
+        RepositoryBar {
+            Layout.fillWidth: true
+            visible: !shell.designPreview
+            theme: theme
+            tabs: shell.repositoryTabs
+            activeId: shell.activeRepository
+            onOpenRequested: shell.repositoryOpenRequested(path)
+            onActivateRequested: shell.repositoryActivateRequested(tabId)
+            onCloseRequested: shell.repositoryCloseRequested(tabId)
         }
 
         RowLayout {
@@ -194,9 +222,21 @@ Rectangle {
             Layout.fillHeight: true
             visible: shell.viewState !== "ready"
 
+            RepositorySidebar {
+                id: liveSidebar
+                objectName: "liveRepositorySidebar"
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 215
+                visible: !shell.designPreview && shell.sidebarVisible
+                theme: theme
+                rows: shell.sidebarRows
+            }
+
             Column {
                 anchors.centerIn: parent
-                width: Math.min(parent.width - 40, 440)
+                anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
+                width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap
 
                 Text {
@@ -221,9 +261,30 @@ Rectangle {
                     text: shell.viewState === "loading" ? qsTr("Reading repository metadata.")
                         : shell.viewState === "error" ? qsTr("Check the repository location and access permissions.")
                         : shell.viewState === "repository" || shell.viewState === "unborn" ? shell.headName
-                        : qsTr("Start GitLane with --repository followed by a repository path.")
+                        : qsTr("Enter a repository folder path to open a tab.")
+                    textFormat: Text.PlainText
                     color: theme.muted
                     font.pixelSize: theme.body
+                }
+
+                Text {
+                    visible: shell.repositoryPath !== ""
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WrapAnywhere
+                    text: shell.repositoryPath
+                    textFormat: Text.PlainText
+                    color: theme.muted
+                    font.pixelSize: theme.small
+                }
+
+                Text {
+                    visible: shell.operationName !== ""
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: shell.operationName
+                    color: theme.amber
+                    font.pixelSize: theme.small
                 }
 
                 Text {

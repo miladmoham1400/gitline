@@ -1,8 +1,13 @@
+#include "app_view_model.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -10,6 +15,43 @@
 
 using gitlane::GitCli;
 using gitlane::GitCommand;
+
+namespace {
+
+bool fixtureGit(const QString &path, const QStringList &arguments)
+{
+    QProcess git;
+    git.setWorkingDirectory(path);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("GIT_CONFIG_NOSYSTEM"), QStringLiteral("1"));
+#ifdef Q_OS_WIN
+    environment.insert(QStringLiteral("GIT_CONFIG_GLOBAL"), QStringLiteral("NUL"));
+#else
+    environment.insert(QStringLiteral("GIT_CONFIG_GLOBAL"), QStringLiteral("/dev/null"));
+#endif
+    git.setProcessEnvironment(environment);
+    git.start(QStringLiteral("git"), QStringList{
+        QStringLiteral("-c"), QStringLiteral("user.name=GitLane Test"),
+        QStringLiteral("-c"), QStringLiteral("user.email=fixture@example.invalid"),
+        QStringLiteral("-c"), QStringLiteral("commit.gpgsign=false"),
+    } + arguments);
+    if (!git.waitForFinished(15000) || git.exitStatus() != QProcess::NormalExit || git.exitCode() != 0) {
+        qWarning().noquote() << git.readAllStandardError();
+        return false;
+    }
+    return true;
+}
+
+bool sidebarContains(const gitlane::AppViewModel &view, const QString &text)
+{
+    for (const auto &row : view.sidebarRows()) {
+        if (row.toMap().value(QStringLiteral("label")).toString().contains(text))
+            return true;
+    }
+    return false;
+}
+
+} // namespace
 
 class CoreTest final : public QObject
 {
@@ -110,6 +152,98 @@ private slots:
         QVERIFY(!result.cliAvailable);
         QVERIFY(!result.lfs);
     }
+
+    void isolatesRepositoryTabsAndWorktreeSettings()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QDir folder(root.path());
+        QVERIFY(folder.mkdir("first"));
+        QVERIFY(folder.mkdir("second"));
+        QVERIFY(folder.mkdir("unborn"));
+        QVERIFY(folder.mkdir("invalid"));
+        const auto first = folder.filePath("first");
+        const auto second = folder.filePath("second");
+        const auto unborn = folder.filePath("unborn");
+        const auto invalid = folder.filePath("invalid");
+        const auto linked = folder.filePath("linked");
+
+        QVERIFY(fixtureGit(first, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(first, {"commit", "--allow-empty", "-m", "First fixture"}));
+        QVERIFY(fixtureGit(first, {"tag", "first-tag"}));
+        QVERIFY(fixtureGit(first, {"update-ref", "refs/remotes/origin/first-remote", "HEAD"}));
+        QVERIFY(fixtureGit(first, {"worktree", "add", "-b", "linked-branch", linked}));
+        QFile untracked(QDir(first).filePath("draft.txt"));
+        QVERIFY(untracked.open(QIODevice::WriteOnly));
+        QCOMPARE(untracked.write("stash fixture"), qint64(13));
+        untracked.close();
+        QVERIFY(fixtureGit(first, {"stash", "push", "--include-untracked", "-m", "first-stash"}));
+        QFile mergeHead(QDir(first).filePath(".git/MERGE_HEAD"));
+        QVERIFY(mergeHead.open(QIODevice::WriteOnly));
+        QCOMPARE(mergeHead.write("0000000000000000000000000000000000000001\n"), qint64(41));
+        mergeHead.close();
+
+        QVERIFY(fixtureGit(second, {"init", "-b", "second-branch"}));
+        QVERIFY(fixtureGit(second, {"commit", "--allow-empty", "-m", "Second fixture"}));
+        QVERIFY(fixtureGit(unborn, {"init", "-b", "future"}));
+
+        QStandardPaths::setTestModeEnabled(true);
+        gitlane::AppViewModel view;
+        view.initialize({first, second, linked, unborn, invalid}, folder.filePath("missing-git"));
+        QTRY_VERIFY(view.startupDone());
+        QCOMPARE(view.repositoryTabs().size(), 5);
+        QCOMPARE(view.repositoryState(), QStringLiteral("error"));
+        QVERIFY(view.sidebarRows().isEmpty());
+
+        const auto tabs = view.repositoryTabs();
+        const auto tab = [&](int index) { return tabs[index].toMap().value("id").toInt(); };
+        view.activateRepository(tab(0));
+        QCOMPARE(view.repositoryState(), QStringLiteral("repository"));
+        QCOMPARE(view.headName(), QStringLiteral("main"));
+        QCOMPARE(view.operationName(), QStringLiteral("Merge in progress"));
+        const auto firstHead = view.headSummary();
+        QVERIFY(sidebarContains(view, QStringLiteral("HEAD  main")));
+        QVERIFY(sidebarContains(view, QStringLiteral("first-tag")));
+        QVERIFY(sidebarContains(view, QStringLiteral("origin/first-remote")));
+        QVERIFY(sidebarContains(view, QStringLiteral("first-stash")));
+        view.toggleSidebar();
+        QVERIFY(!view.sidebarVisible());
+
+        view.activateRepository(tab(1));
+        QCOMPARE(view.headName(), QStringLiteral("second-branch"));
+        QVERIFY(view.headSummary() != firstHead);
+        QVERIFY(!sidebarContains(view, QStringLiteral("first-tag")));
+        QVERIFY(!sidebarContains(view, QStringLiteral("first-stash")));
+        QVERIFY(view.sidebarVisible());
+
+        view.activateRepository(tab(2));
+        QCOMPARE(view.headName(), QStringLiteral("linked-branch"));
+        QCOMPARE(view.headSummary(), firstHead);
+        QVERIFY(view.operationName().isEmpty());
+        QVERIFY(sidebarContains(view, QStringLiteral("HEAD  linked-branch")));
+        QVERIFY(sidebarContains(view, QStringLiteral("first-tag")));
+        QVERIFY(view.sidebarVisible());
+
+        view.activateRepository(tab(3));
+        QCOMPARE(view.repositoryState(), QStringLiteral("unborn"));
+        QCOMPARE(view.headName(), QStringLiteral("future"));
+        QVERIFY(sidebarContains(view, QStringLiteral("Unborn: future")));
+
+        view.closeRepository(tab(0));
+        view.openRepository(first);
+        QTRY_VERIFY(view.startupDone());
+        QCOMPARE(view.headSummary(), firstHead);
+        QVERIFY(!view.sidebarVisible());
+
+        view.closeRepository(tab(4));
+        view.openRepository(invalid);
+        view.closeRepository(view.activeRepository());
+        view.activateRepository(tab(1));
+        QTRY_VERIFY(view.startupDone());
+        QCOMPARE(view.headName(), QStringLiteral("second-branch"));
+        QCOMPARE(view.repositoryTabs().size(), 4);
+    }
+
 };
 
 int main(int argc, char **argv)

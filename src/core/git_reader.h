@@ -1,6 +1,8 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace gitlane::core {
 
@@ -13,7 +15,32 @@ struct RepositoryHead
     std::string id;
 };
 
+enum class RefKind { Local, Remote, Tag, Stash };
+enum class RepositoryOperation { None, Merge, Rebase, CherryPick, Other };
+
+struct RepositoryRef
+{
+    RefKind kind;
+    std::string name;
+    std::string id;
+};
+
+struct WorkingTreeStatus;
+struct GraphWindow;
+
+struct RepositorySnapshot
+{
+    std::string directory;
+    RepositoryHead head;
+    std::vector<RepositoryRef> refs;
+    RepositoryOperation operation = RepositoryOperation::None;
+    // Unavailable until the status and graph producers fill these cache entries.
+    std::shared_ptr<const WorkingTreeStatus> status;
+    std::shared_ptr<const GraphWindow> graph;
+};
+
 // Each call owns its repository and references on the calling thread.
-RepositoryHead readHead(const std::string &utf8Path);
+// A missing snapshot means the directory could not be opened or read.
+std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8Path);
 
 } // namespace gitlane::core
