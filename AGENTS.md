@@ -1,5 +1,4 @@
 # Getting Started with GitLane
-[History benchmark instructions](docs/history-benchmark.md) document the reference environment and how to reproduce GL-009 measurements.
 
 Start here when taking a turn, whether you are a contributor or an AI assistant. The [project status](STATUS.md) shows the current owner, latest handoff, and next step. The [task plan](docs/tasks.md) defines the scope and acceptance criteria for each task. The [product spec](docs/product-spec.md) is the reference draft. Its proposals and open choices are tracked in the [decision log](docs/decisions.md).
 
@@ -74,6 +73,8 @@ The SDK helper builds libgit2 for local reads. Open existing repositories from t
 GitLane looks up Git on PATH unless an executable is provided with `--git-executable` or the `gitExecutable` string in `settings.json` in Qt's application config directory. On Linux this is normally `~/.config/GitLane/settings.json` or the equivalent under `XDG_CONFIG_HOME`. Use a full path to the executable. CLI actions require Git 2.43 or later. Repository reads remain available through libgit2.
 
 Keep Git and network work off the UI thread. Startup reads and Git capability probes run on a worker, with queued delivery to the ViewModel. The Git CLI service emits raw output for consumers. Its diagnostics use fixed messages that exclude paths, arguments, credentials, settings, and subprocess output. Git writes and hosting features belong to later tasks.
+
+Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce GL-009 performance measurements.
 
 ## Graphify (optional)
 

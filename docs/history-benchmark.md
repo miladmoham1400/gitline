@@ -25,4 +25,6 @@ python3 tools/benchmark-history.py build/bin/gitlane --kernel /path/to/linux-v6.
 
 The fixture searches for `fixture commit` and the kernel checkout searches for `Linux 6.12`. These near-tip queries measure time to first result. Exact repository-relative path search compares the commit's path entry against its first parent's entry. Date search uses the UTC committer date. Text search ignores ASCII case. Search rows expose direct parent SHAs, with parent navigation where the parent is present in the filtered results.
 
-The local reference fixture measured 140 ms startup, 208 ms open, 61.84 FPS, 75 ms search, and 99,348 KiB peak RSS over three runs. See [the current handoff](../STATUS.md) for kernel acceptance evidence.
+The local reference fixture measured 154 ms startup, 211 ms open, 61.79 FPS, 13 ms search, and 92,084 KiB peak RSS over three runs. A supplementary single run using the same generator with 1,200,000 commits measured 150 ms startup, 6,420 ms open, 61.79 FPS, 12 ms search, and 875,072 KiB peak RSS. The large fixture exceeded the open and memory budgets. The unfiltered graph still pays for eager topological sorting before it can return the first page.
+
+The full v6.12 checkout was unavailable during the local run after fetches failed or timed out. Use an existing full checkout or [the resumable kernel.org bundle](https://www.kernel.org/cloning-linux-from-a-bundle.html), then check out v6.12 at the pinned HEAD before running the enforced benchmark.

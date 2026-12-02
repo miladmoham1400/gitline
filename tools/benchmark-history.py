@@ -86,6 +86,8 @@ def main():
         if args.kernel:
             if git(args.kernel, "rev-parse", "HEAD").decode() != KERNEL:
                 parser.error(f"Kernel HEAD must be pinned at {KERNEL}")
+            if args.enforce and git(args.kernel, "rev-parse", "--is-shallow-repository") == b"true":
+                parser.error("The enforced kernel benchmark requires the full v6.12 history")
             datasets.append(("kernel-v6.12", args.kernel.resolve(), "Linux 6.12"))
         for name, repo, query in datasets:
             samples = [run(app, repo, query) for _ in range(args.runs)]

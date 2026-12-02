@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <string_view>
 #include <unordered_map>
 #include <utility>
@@ -121,7 +122,8 @@ struct GraphWalk::State
         if (git_revwalk_new(&rawWalk, repository.get()) != 0)
             return false;
         revwalk.reset(rawWalk);
-        if (git_revwalk_sorting(revwalk.get(), search ? GIT_SORT_TIME : GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME) != 0)
+        // Sorting in libgit2 1.9 walks the entire ancestry before yielding any results.
+        if (!search && git_revwalk_sorting(revwalk.get(), GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME) != 0)
             return false;
 
         std::vector<std::string> tips;
@@ -138,6 +140,11 @@ struct GraphWalk::State
             decorate(ref.id, decorationKind(ref.kind), ref.name);
 
         std::sort(tips.begin(), tips.end());
+        if (search && !snapshot.head.id.empty()) {
+            // libgit2 prepends tips; submit HEAD last to examine it first.
+            const auto head = std::find(tips.begin(), tips.end(), snapshot.head.id);
+            std::rotate(head, std::next(head), tips.end());
+        }
         for (const auto &tip : tips) {
             git_oid oid{};
             if (git_oid_fromstr(&oid, tip.c_str()) != 0 || git_revwalk_push(revwalk.get(), &oid) != 0)

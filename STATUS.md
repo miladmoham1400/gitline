@@ -6,8 +6,8 @@ Planning last updated on 2026-12-02.
 - Active task — [GL-009](docs/tasks.md#gl-009)
 - Current owner — Milad
 - Working branch — codex/gl-009
-- Next step — Implement history search and verify reproducible performance measurements
-- Recorded blocker — None
+- Next step — Replace eager topological graph preparation with a bounded traversal, then run the enforced large-repository benchmark
+- Recorded blocker — The unfiltered graph missed the cold-open and RSS budgets on a 1.2-million-commit fixture. Full pinned Linux v6.12 checkout could not be fetched on the reference host.
 
 ## Task Status
 
@@ -23,7 +23,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
-| [GL-009](docs/tasks.md#gl-009) | IN_PROGRESS |
+| [GL-009](docs/tasks.md#gl-009) | BLOCKED |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
@@ -50,6 +50,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-009 / codex/gl-009
+- Completed — Implemented five history filters with incremental results and direct parent links. Added a per-commit CI fixture report, reproducible benchmark tooling, and stripped the staged AppImage libraries to stay within the existing size caps.
+- Verified locally — Core, Qt Quick, repository smoke tests and AppImage startup and preview passed. The enforced 12,000-commit fixture passed all budgets. The 1,200,000-commit diagnostic measured 6,420 ms open, 875,072 KiB peak RSS, 12 ms to first search result, and 61.79 FPS. See the [benchmark procedure](docs/history-benchmark.md).
+- Remaining — Keep GL-009 active. Remove eager preparation for the unfiltered topological graph, preserving parent/child lane correctness. Recheck the large synthetic case, then use a complete checkout at Linux v6.12 and run the documented benchmark with `--kernel` and `--enforce` on the reference machine. Merge only once acceptance passes.
+
+## Previous Handoff
 
 - Date / owner / task / branch — 2026-12-02 / Milad / GL-008 / codex/gl-008
 - Completed — Opened per-file commit comparisons from the changed-files tree. Added inline and side-by-side layouts, word highlighting, syntax coloring, and three whitespace modes. Binary and oversized previews show blob IDs and sizes. Supported images are decoded under byte and pixel limits off the UI thread.
