@@ -49,7 +49,7 @@ Item {
                     font.bold: true
                 }
                 Text {
-                    Layout.maximumWidth: Math.floor(parent.width * 0.63)
+                    Layout.maximumWidth: Math.floor(history.width * (history.wide && history.selectedCommit ? 0.36 : 0.63))
                     text: history.headSummary
                     elide: Text.ElideRight
                     textFormat: Text.PlainText

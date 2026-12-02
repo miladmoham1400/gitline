@@ -15,6 +15,8 @@ Item {
         graphModel: fixtureGraph
         laneCount: 1
         firstRow: 1
+        selectedCommit: selectedRow >= 0 ? String(selectedRow) : ""
+        detailsPending: true
         onSelectRow: selectedRow = row
     }
 
