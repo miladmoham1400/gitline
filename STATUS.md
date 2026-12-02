@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-004](docs/tasks.md#gl-004)
+- Next step — Create a task branch from updated main and claim [GL-005](docs/tasks.md#gl-005)
 - Recorded blocker — None
 
 ## Task Status
@@ -18,7 +18,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-001](docs/tasks.md#gl-001) | DONE |
 | [GL-002](docs/tasks.md#gl-002) | DONE |
 | [GL-003](docs/tasks.md#gl-003) | DONE |
-| [GL-004](docs/tasks.md#gl-004) | TODO |
+| [GL-004](docs/tasks.md#gl-004) | DONE |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
 | [GL-006](docs/tasks.md#gl-006) | TODO |
 | [GL-007](docs/tasks.md#gl-007) | TODO |
@@ -51,11 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-003 / codex/gl-003
-- Completed — Defined light and dark tokens, workspace states, and history and staging previews. Captured both themes at 1280 × 800 and 760 × 620. Added the original mark, Linux test AppImage recipe, and format-specific measurement plan.
-- Verification — [CI run 46902610310](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) passed QtTest, Qt Quick Test, and startup on Linux, Windows, and macOS under Rosetta. On clean Ubuntu without the SDK, the AppImage launched and captured the staging preview. Its download was 24,361,464 bytes and its extracted payload was 67,289,280 bytes. Both met the initial caps.
-- Evidence — [Design reference](docs/design/README.md), [package size report](docs/package-size.md), and tested implementation commit aa19ae6.
-- Next step — Create the GL-004 branch from updated main, then claim the task and implement the Git backend and shell startup requirements.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-004 / codex/gl-004
+- Completed — Added the libgit2 HEAD reader, QtCore Git process wrapper and capability detection, JSON executable settings, and fixed diagnostic messages. The shell reads repository HEAD on a worker and updates the UI through queued delivery.
+- Verified — [CI run 46905279493](https://github.com/miladmoham1400/gitline/actions/runs/46905279493) passed on Linux, Windows, and macOS under Rosetta. Repository smoke tests covered branch HEAD, detached HEAD, unborn HEAD, Unicode paths, and an unavailable Git executable. QtTest covered streaming, argument boundaries, progress, failure, cancellation, timeout, and version detection. The Linux AppImage remained within size caps and passed clean-environment startup. Local checks also exercised an empty Git PATH and isolated JSON settings.
+- Next step — Create the GL-005 branch from updated main. Reuse the HEAD reader and queued Qt backend for repository sessions, tabs, snapshots, and refs.
 
 ## Next Handoff Template
 

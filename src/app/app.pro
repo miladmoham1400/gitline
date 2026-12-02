@@ -3,6 +3,7 @@ TARGET = gitlane
 QT += quick
 include(../../build-settings.pri)
 include(../core/link-core.pri)
+include(../services/git_services.pri)
 CONFIG -= app_bundle
 DESTDIR = ../../bin
 

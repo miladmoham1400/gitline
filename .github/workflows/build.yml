@@ -82,6 +82,7 @@ jobs:
           bin/gitlane-core-test
           bin/gitlane-quick-test -input ../tests/quick
           bin/gitlane --smoke
+          python ../tests/smoke_repository.py bin/gitlane
 
       - name: Build and test on Windows
         if: runner.os == 'Windows'
@@ -95,6 +96,7 @@ jobs:
           bin\gitlane-core-test.exe || exit /b 1
           bin\gitlane-quick-test.exe -input ..\tests\quick || exit /b 1
           bin\gitlane.exe --smoke || exit /b 1
+          python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
 
       - name: Build Linux test AppImage
         if: runner.os == 'Linux'

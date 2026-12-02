@@ -27,7 +27,16 @@ int main(int argc, char *argv[])
     const QCommandLineOption staging(QStringLiteral("staging"), QStringLiteral("Show the staging design preview."));
     const QCommandLineOption capture(QStringLiteral("capture-design"), QStringLiteral("Save the design preview and exit."),
                                      QStringLiteral("png"));
-    options.addOptions({smoke, preview, light, compact, staging, capture});
+    const QCommandLineOption repository(QStringLiteral("repository"), QStringLiteral("Read HEAD from a repository."),
+                                        QStringLiteral("path"));
+    const QCommandLineOption gitExecutable(QStringLiteral("git-executable"), QStringLiteral("Override the Git executable."),
+                                           QStringLiteral("path"));
+    const QCommandLineOption expectedHead(QStringLiteral("expect-head"), QStringLiteral("Check displayed HEAD in a smoke test."),
+                                           QStringLiteral("text"));
+    const QCommandLineOption missingGit(QStringLiteral("expect-git-unavailable"),
+                                       QStringLiteral("Check the Git unavailable notice in a smoke test."));
+    options.addOptions({smoke, preview, light, compact, staging, capture, repository,
+                        gitExecutable, expectedHead, missingGit});
     options.process(app);
     if (options.isSet(capture) && (!options.isSet(preview) || options.isSet(smoke)))
         options.showHelp(EXIT_FAILURE);
@@ -51,15 +60,27 @@ int main(int argc, char *argv[])
         window->resize(760, 620);
 
     if (options.isSet(smoke)) {
-        if (window->property("backendVersion").toString() != QStringLiteral("1.9.7"))
-            return EXIT_FAILURE;
-        QTimer::singleShot(0, &app, &QCoreApplication::quit);
+        const auto verify = [&] {
+            if (!options.isSet(preview) && !viewModel.startupDone())
+                return;
+            const bool valid = window->property("backendVersion").toString() == QStringLiteral("1.9.7")
+                && (!options.isSet(expectedHead)
+                    || window->property("displayedHead").toString() == options.value(expectedHead))
+                && (!options.isSet(missingGit) || window->property("gitUnavailableShown").toBool());
+            app.exit(valid ? EXIT_SUCCESS : EXIT_FAILURE);
+        };
+        QObject::connect(&viewModel, &gitlane::AppViewModel::startupChanged, &app, verify);
+        QTimer::singleShot(0, &app, verify);
+        QTimer::singleShot(15000, &app, [&app] { app.exit(EXIT_FAILURE); });
     } else if (options.isSet(capture)) {
         const auto path = options.value(capture);
         QTimer::singleShot(200, &app, [&app, window, path] {
             app.exit(window->grabWindow().save(path, "PNG") ? EXIT_SUCCESS : EXIT_FAILURE);
         });
     }
+
+    if (!options.isSet(preview))
+        viewModel.initialize(options.value(repository), options.value(gitExecutable));
 
     return app.exec();
 }

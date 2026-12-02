@@ -4,6 +4,11 @@ import QtQuick.Layouts 1.14
 Rectangle {
     id: shell
     property string backendVersion
+    property string headSummary
+    property string headName
+    property bool gitUnavailable: false
+    readonly property alias displayedHead: headLabel.text
+    readonly property alias gitUnavailableShown: gitNotice.visible
     property bool designPreview: false
     property bool light: false
     property string viewState: designPreview ? "ready" : "empty"
@@ -201,6 +206,8 @@ Rectangle {
                     wrapMode: Text.Wrap
                     text: shell.viewState === "loading" ? qsTr("Opening repository…")
                         : shell.viewState === "error" ? qsTr("Repository unavailable")
+                        : shell.viewState === "repository" ? qsTr("Repository HEAD")
+                        : shell.viewState === "unborn" ? qsTr("No commits yet")
                         : qsTr("No repository open")
                     color: shell.viewState === "error" ? theme.danger : theme.text
                     font.pixelSize: 28
@@ -213,9 +220,33 @@ Rectangle {
                     wrapMode: Text.Wrap
                     text: shell.viewState === "loading" ? qsTr("Reading repository metadata.")
                         : shell.viewState === "error" ? qsTr("Check the repository location and access permissions.")
-                        : qsTr("Your commit history and working changes will appear here.")
+                        : shell.viewState === "repository" || shell.viewState === "unborn" ? shell.headName
+                        : qsTr("Start GitLane with --repository followed by a repository path.")
                     color: theme.muted
                     font.pixelSize: theme.body
+                }
+
+                Text {
+                    id: headLabel
+                    visible: text.length > 0
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WrapAnywhere
+                    text: shell.headSummary
+                    color: theme.accent
+                    font.family: theme.mono
+                    font.pixelSize: theme.body
+                }
+
+                Text {
+                    id: gitNotice
+                    visible: shell.gitUnavailable
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("Git 2.43 or later is required for Git commands. Repository reading remains available.")
+                    color: theme.muted
+                    font.pixelSize: theme.small
                 }
             }
         }
