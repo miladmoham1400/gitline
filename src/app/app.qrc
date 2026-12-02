@@ -2,5 +2,10 @@
     <qresource prefix="/">
         <file>Main.qml</file>
         <file>Shell.qml</file>
+        <file>ShellButton.qml</file>
+        <file>Theme.qml</file>
+        <file>GraphPreview.qml</file>
+        <file>StagingPreview.qml</file>
+        <file>brand-mark.png</file>
     </qresource>
 </RCC>

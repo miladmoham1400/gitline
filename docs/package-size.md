@@ -1,0 +1,31 @@
+# Release package size baseline
+
+GL-003 produces one test artifact, a Linux x86_64 AppImage built with Qt 5.14.2 and libgit2 1.9.7. The test image uses the pinned x86_64 type-2 runtime with zstd-compressed SquashFS. Build Windows NSIS and portable ZIP in GL-017, and measure macOS DMG and Flatpak when their packages are built in GL-033. Set each new format's cap from its own smallest verified build. The AppImage is not a size proxy for those formats.
+
+## Measured baseline and caps
+
+Local Release build on Ubuntu 26.04 x86_64 using GCC 15.2 and the pinned SDKs. Both compression candidates loaded the packaged shell. The higher zstd setting reduced download size by 204,800 bytes with the same extracted payload.
+
+| AppImage candidate | Download bytes | Extracted payload bytes |
+| --- | ---: | ---: |
+| Default zstd | 24,574,456 | 67,330,056 |
+| zstd level 19 | 24,369,656 | 67,330,056 |
+| Initial caps, rounded up to whole MiB | 25,165,824 | 68,157,440 |
+
+CI records exact measurements from Ubuntu 24.04 with the same packaging recipe and checks both caps. Review any cap change alongside the package contents and a clean startup result.
+
+## Reproduce and inspect the AppImage
+
+Follow the Linux build instructions in [AGENTS.md](../AGENTS.md), install `patchelf` and GNU binutils, and run from the repository root:
+
+    tools/package-appimage.sh build/bin/gitlane build/package
+
+Use `size-report.txt` in the output directory. Download bytes are the size of the AppImage file. Installed bytes are reported as the sum of regular files in the extracted payload, excluding filesystem allocation overhead and links. Launch-in-place uses the AppImage file itself. Compare the same format, architecture, toolchain, compression settings, and measurement procedure.
+
+The allowlist ships the GitLane binary, selected Qt and ICU shared libraries, libgit2, the Qt Quick imports needed by the shell, and XCB/offscreen platform plugins. The package excludes the build SDK, headers, debug symbols, test binaries and libraries, QML type metadata, unused modules and plugins, and system Git. The Qt SDK runpath is removed from the application binary. The clean-machine smoke test uses an Ubuntu 24.04 container with system graphics and font dependencies, without a Qt SDK or a separate libgit2 installation.
+
+## Measuring other formats
+
+- **Windows NSIS and portable ZIP.** Record the byte count of each downloaded artifact and the sum of regular files in a clean install or extraction. Report the separate limits by format even if the payloads are equivalent.
+- **macOS DMG.** Record compressed file bytes and the sum of regular file lengths in the installed app bundle. Test the x86_64 build under Rosetta on Apple Silicon.
+- **Flatpak.** In an empty test installation, record download and installed bytes separately for the app and each required runtime. Use the export or remote byte metadata for download size and deployment metadata for installed size. Record the runtime ref/version and whether the runtime is shared. Keep app and runtime caps separate.
