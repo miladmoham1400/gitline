@@ -27,7 +27,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-001](#gl-001)
 - Scope — Add qmake project files, pinned dependency versions, a Core/ViewModel/QML skeleton, and a GitHub Actions CI matrix. Use C++17 with the pinned Qt 5.14.2 toolchain and libgit2. Keep Core free of UI and QML dependencies, route UI access through C++ QObject/ViewModels, and use queued signals for cross-thread communication. Configure QtTest and Qt Quick Test.
-- Acceptance — Build and run smoke tests from a fresh clone on Windows x64, macOS arm64, and Linux x86_64. Pin the Qt 5.14.2 SDK and the libgit2 version. Document tool versions and installation, run, and test commands in AGENTS.md.
+- Acceptance — Build and run smoke tests from a fresh clone on Windows x64, Linux x86_64, and macOS on Apple Silicon using the x86_64 Qt SDK and Rosetta 2. Pin the Qt 5.14.2 SDK and the libgit2 version. Document tool versions and installation, run, and test commands in AGENTS.md.
 
 ### GL-003
 
@@ -278,8 +278,8 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Build and publish v1.0**
 
 - Prerequisite — [GL-032](#gl-032)
-- Scope — Produce a Windows x64 NSIS installer and portable ZIP, signed and notarized macOS arm64 DMG, and Linux x86_64 AppImage and Flatpak. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
-- Acceptance — Smoke-test the actual packages on clean machines, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
+- Scope — Produce a Windows x64 NSIS installer and portable ZIP, a signed and notarized macOS x86_64 DMG for Apple Silicon with Rosetta 2, and Linux x86_64 AppImage and Flatpak. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
+- Acceptance — Smoke-test the actual packages on clean machines, including the macOS DMG on Apple Silicon with Rosetta 2, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
 
 ## After v1.0
 

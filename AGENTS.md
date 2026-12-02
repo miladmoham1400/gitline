@@ -27,7 +27,7 @@ Choose the SDK and compiler for the host:
 | --- | --- | --- |
 | Linux x86_64 | `aqt install-qt linux desktop 5.14.2 gcc_64 -O ~/Qt` | GCC, GNU Make, OpenGL headers, and Qt platform runtime libraries |
 | Windows x64 | `aqt install-qt windows desktop 5.14.2 win64_msvc2017_64 -O C:/Qt` | Visual Studio 2022 Desktop development with C++, use the x64 Native Tools Command Prompt |
-| macOS Apple Silicon | `aqt install-qt mac desktop 5.14.2 clang_64 -O ~/Qt` | Xcode command-line tools and Rosetta 2. The archived Qt SDK and executable are x86_64. This is a compatibility smoke test. Native arm64 acceptance remains open. |
+| macOS Apple Silicon | `aqt install-qt mac desktop 5.14.2 clang_64 -O ~/Qt` | Xcode command-line tools and Rosetta 2. The archived Qt SDK and executable are x86_64. Build an x86_64 executable and run it under Rosetta 2 on Apple Silicon. This is the approved macOS configuration for GL-002. |
 
 On Ubuntu 24.04, install the same libraries as the Linux CI job:
 
