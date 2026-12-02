@@ -91,10 +91,10 @@ Use the skill for semantic updates to documents. Check graph findings against th
 ## Taking a Turn and Resuming Work
 
 1. Coordinate your turn with the team. Read the task ID, latest handoff, Git history, and relevant files. If you have an active task, resume from its recorded next step. Get an explicit handoff if someone else owns the task. If the current task is BLOCKED, address that task's blocker first.
-2. When there is no active task, take the first TODO whose prerequisites are DONE. Before changing code, mark it IN_PROGRESS in STATUS.md and record the owner, branch, and next step. Announce ownership in the shared team channel. Coordinate ownership with the team because a status file in a local checkout cannot reserve the task across checkouts.
+2. When there is no active task, take the first TODO whose prerequisites are DONE. Fetch origin, switch to main, and fast-forward it to origin/main. Create the new task branch from that updated main. For example, use `git switch -c codex/gl-003` when starting GL-003. Before changing code, mark the task IN_PROGRESS in STATUS.md and record the owner, branch, and next step. Announce ownership in the shared team channel.
 3. Before adding a file or feature, review the existing implementation, tests, and handoff. Work within the active task's scope. Record out-of-scope work under a new task ID with its dependencies.
-4. When stopping, record the changed files, commands actually run and their results, remaining work, blockers, and the first step for the next turn. Commit work that is ready to hand off and make it available on the shared branch according to the team's workflow. Record an existing progress commit ID when available.
-5. Before marking a task DONE, verify its acceptance criteria with evidence, update the status and handoff, and release the active task. Record why any check could not run and leave its criterion open. Hand off unfinished work under the same task ID with its next step.
+4. When stopping with work unfinished, record the changed files, commands actually run and their results, remaining work, blockers, and the first step for the next turn. Commit and share the progress on the existing task branch. The next contributor resumes that branch under the same task ID.
+5. At completion, verify the task's acceptance criteria, mark it DONE in STATUS.md, record the handoff, and commit the final changes on the task branch. Merge that branch into main, push main, and verify that origin/main contains the completed task. Follow the repository's merge requirements if main is protected. Start the next task only after the merge, on a fresh branch created from the updated main.
 
 ## Implementation Rules
 

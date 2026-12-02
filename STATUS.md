@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Take the next turn and claim [GL-003](docs/tasks.md#gl-003)
+- Next step — Create a task branch from updated main and claim [GL-003](docs/tasks.md#gl-003)
 - Recorded blocker — None
 
 ## Task Status
@@ -56,7 +56,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Verified on Linux x86_64 — Built with qmake 3.1, Qt 5.14.2, and libgit2 1.9.7. The QtTest, Qt Quick Test, and application smoke runs passed. The workflow passed actionlint.
 - Verified from fresh checkouts — [GitHub Actions run 46891086718](https://github.com/miladmoham1400/gitline/actions/runs/46891086718) passed on Linux x86_64, Windows x64, and Apple Silicon under Rosetta. The tested implementation commit is ea35e8b.
 - Acceptance — Milad approved macOS x86_64 under Rosetta 2 on Apple Silicon. The successful run covers the approved three-platform matrix. The build and test files match the tested commit.
-- Next step — Claim GL-003 and start UI design and package size baselines.
+- Next step — Create the GL-003 branch from updated main, then claim the task and start UI design and package size baselines.
 
 ## Next Handoff Template
 
