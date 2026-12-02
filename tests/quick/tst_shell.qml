@@ -2,8 +2,9 @@ import QtQuick 2.14
 import QtTest 1.2
 import "../../src/app" as GitLane
 
-TestCase {
-    name: "GitLaneShell"
+Item {
+    width: 1280
+    height: 800
 
     GitLane.Shell {
         id: shell
@@ -12,11 +13,36 @@ TestCase {
         backendVersion: "1.9.7"
     }
 
-    function test_displaysAndUpdatesBackendVersion() {
-        var label = findChild(shell, "backendLabel")
-        verify(label !== null)
-        compare(label.text, "libgit2 1.9.7")
-        shell.backendVersion = "1.9.8"
-        compare(label.text, "libgit2 1.9.8")
+    TestCase {
+        name: "GitLaneShell"
+
+        function test_displaysAndUpdatesBackendVersion() {
+            var label = findChild(shell, "backendLabel")
+            verify(label !== null)
+            compare(label.text, "libgit2 1.9.7")
+            shell.backendVersion = "1.9.8"
+            compare(label.text, "libgit2 1.9.8")
+        }
+
+        function test_workspaceStates() {
+            var heading = findChild(shell, "workspaceStateHeading")
+            compare(heading.text, "No repository open")
+            shell.viewState = "loading"
+            compare(heading.text, "Opening repository…")
+            shell.viewState = "error"
+            compare(heading.text, "Repository unavailable")
+            shell.viewState = Qt.binding(function() { return shell.designPreview ? "ready" : "empty" })
+        }
+
+        function test_sidebarAdaptsToNarrowWorkspace() {
+            var sidebar = findChild(shell, "repositorySidebar")
+            shell.designPreview = true
+            shell.width = 1280
+            compare(sidebar.visible, true)
+            shell.width = 760
+            compare(sidebar.visible, false)
+            shell.width = 900
+            shell.designPreview = false
+        }
     }
 }

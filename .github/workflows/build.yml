@@ -95,3 +95,35 @@ jobs:
           bin\gitlane-core-test.exe || exit /b 1
           bin\gitlane-quick-test.exe -input ..\tests\quick || exit /b 1
           bin\gitlane.exe --smoke || exit /b 1
+
+      - name: Build Linux test AppImage
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y patchelf
+          tools/package-appimage.sh build/bin/gitlane build/package
+          cat build/package/size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          download=$(awk -F= '/^download_bytes=/{print $2}' build/package/size-report.txt)
+          installed=$(awk -F= '/^extracted_payload_bytes=/{print $2}' build/package/size-report.txt)
+          test "$download" -le 25165824
+          test "$installed" -le 68157440
+
+      - name: Smoke-test AppImage on Ubuntu without the SDK
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/build/package/GitLane-x86_64.AppImage:/fixture/GitLane.AppImage:ro" ubuntu:24.04 bash -euc '
+            apt-get update -qq
+            apt-get install -y -qq xvfb xauth fonts-dejavu-core libgl1 libx11-xcb1 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 libatomic1 libgssapi-krb5-2
+            xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --smoke
+            xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --design-preview --light --compact --staging --capture-design /tmp/gitlane.png
+            test -s /tmp/gitlane.png
+          '
+
+      - name: Store test AppImage and byte report
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitlane-test-appimage
+          path: |
+            build/package/GitLane-x86_64.AppImage
+            build/package/size-report.txt
+          if-no-files-found: error
