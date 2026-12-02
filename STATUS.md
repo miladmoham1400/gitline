@@ -3,11 +3,11 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-002](docs/tasks.md#gl-002)
-- Current owner — Milad
-- Working branch — codex/gl-002
-- Next step — Decide whether to accept Rosetta compatibility or adopt a Qt SDK with native arm64 support
-- Recorded blocker — Qt 5.14.2 has an Intel-only macOS desktop SDK. Native macOS arm64 acceptance awaits a release architecture or Qt toolchain decision.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — Unassigned
+- Next step — Take the next turn and claim [GL-003](docs/tasks.md#gl-003)
+- Recorded blocker — None
 
 ## Task Status
 
@@ -16,7 +16,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | Task | Status |
 | --- | --- |
 | [GL-001](docs/tasks.md#gl-001) | DONE |
-| [GL-002](docs/tasks.md#gl-002) | BLOCKED |
+| [GL-002](docs/tasks.md#gl-002) | DONE |
 | [GL-003](docs/tasks.md#gl-003) | TODO |
 | [GL-004](docs/tasks.md#gl-004) | TODO |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
@@ -55,7 +55,8 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Progress — Added the qmake C++17 Core, QObject ViewModel, QML shell, pinned Qt and libgit2 setup, QtTest and Qt Quick Test smoke targets, and a GitHub Actions matrix. Setup and test commands are in AGENTS.md.
 - Verified on Linux x86_64 — Built with qmake 3.1, Qt 5.14.2, and libgit2 1.9.7. The QtTest, Qt Quick Test, and application smoke runs passed. The workflow passed actionlint.
 - Verified from fresh checkouts — [GitHub Actions run 46891086718](https://github.com/miladmoham1400/gitline/actions/runs/46891086718) passed on Linux x86_64, Windows x64, and Apple Silicon under Rosetta. The tested implementation commit is ea35e8b.
-- Next step — Decide whether to accept Rosetta compatibility or adopt a Qt SDK with native arm64 support. Native macOS arm64 remains an open acceptance criterion. Resume GL-002 after the decision.
+- Acceptance — Milad approved macOS x86_64 under Rosetta 2 on Apple Silicon. The successful run covers the approved three-platform matrix. The build and test files match the tested commit.
+- Next step — Claim GL-003 and start UI design and package size baselines.
 
 ## Next Handoff Template
 
