@@ -1,0 +1,11 @@
+TEMPLATE = app
+TARGET = gitlane
+QT += quick
+include(../../build-settings.pri)
+include(../core/link-core.pri)
+CONFIG -= app_bundle
+DESTDIR = ../../bin
+
+HEADERS += app_view_model.h
+SOURCES += main.cpp app_view_model.cpp
+RESOURCES += app.qrc

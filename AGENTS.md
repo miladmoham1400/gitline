@@ -13,7 +13,62 @@ Git and a text editor are enough for the first turn. Run these commands from the
 
 Before the first commit, the Git log command will report that there is no history. If the origin remote is configured, run git fetch origin to check the latest state of the shared branch. Make sure your checkout has the latest handoff before starting. Preserve any local changes from the previous contributor and coordinate with them.
 
-The expected implementation tools are a C++17 compiler, qmake, Qt 5.14.2 with Qt Quick and test tools, libgit2, and system Git. GL-001 confirms those choices. GL-002 records the tool versions and the installation, build, and test commands for each platform here. The relevant tasks add QtKeychain and packaging tools.
+### Build and test GitLane
+
+Use Qt **5.14.2** with its bundled qmake and Qt Quick Test, a C++17 compiler, libgit2 **1.9.7**, Python **3.12** for setup, and Git. The app builds with qmake. CMake **3.31.6** builds only the pinned libgit2 SDK. Git CLI features require system Git 2.43 or newer.
+
+Install the setup tools into an activated Python virtual environment:
+
+    python -m pip install aqtinstall==3.3.0 cmake==3.31.6
+
+Choose the SDK and compiler for the host:
+
+| Host | SDK command after activating the environment | Build tools |
+| --- | --- | --- |
+| Linux x86_64 | `aqt install-qt linux desktop 5.14.2 gcc_64 -O ~/Qt` | GCC, GNU Make, OpenGL headers, and Qt platform runtime libraries |
+| Windows x64 | `aqt install-qt windows desktop 5.14.2 win64_msvc2017_64 -O C:/Qt` | Visual Studio 2022 Desktop development with C++, use the x64 Native Tools Command Prompt |
+| macOS Apple Silicon | `aqt install-qt mac desktop 5.14.2 clang_64 -O ~/Qt` | Xcode command-line tools and Rosetta 2. The archived Qt SDK and executable are x86_64. This is a compatibility smoke test. Native arm64 acceptance remains open. |
+
+On Ubuntu 24.04, install the same libraries as the Linux CI job:
+
+    sudo apt-get install build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+
+On Linux or macOS, run these commands from the repository root. Set `qt_arch` to `gcc_64` on Linux or `clang_64` on macOS:
+
+    qt_arch=gcc_64
+    export PATH="$HOME/Qt/5.14.2/$qt_arch/bin:$PATH"
+    export GITLANE_LIBGIT2_PREFIX="$PWD/build/deps/libgit2"
+    python tools/build-libgit2.py "$GITLANE_LIBGIT2_PREFIX"
+    mkdir -p build
+    cd build
+    qmake ../gitlane.pro CONFIG+=release CONFIG-=debug
+    make -j2
+    export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+    bin/gitlane-core-test
+    bin/gitlane-quick-test -input ../tests/quick
+    bin/gitlane --smoke
+    unset QT_QPA_PLATFORM QT_QUICK_BACKEND
+    bin/gitlane
+
+On Windows, start in the repository root in an x64 Native Tools Command Prompt with the setup environment activated:
+
+    set "PATH=C:\Qt\5.14.2\msvc2017_64\bin;%PATH%"
+    set "GITLANE_LIBGIT2_PREFIX=%CD%\build\deps\libgit2"
+    python tools\build-libgit2.py "%GITLANE_LIBGIT2_PREFIX%"
+    set "PATH=%GITLANE_LIBGIT2_PREFIX%\bin;%PATH%"
+    cd build
+    qmake ..\gitlane.pro CONFIG+=release CONFIG-=debug
+    nmake
+    set QT_QPA_PLATFORM=offscreen
+    set QT_QUICK_BACKEND=software
+    bin\gitlane-core-test.exe
+    bin\gitlane-quick-test.exe -input ..\tests\quick
+    bin\gitlane.exe --smoke
+    set QT_QPA_PLATFORM=
+    set QT_QUICK_BACKEND=
+    bin\gitlane.exe
+
+The SDK helper builds libgit2 for local reads only. Git CLI writes and hosting networking belong to later tasks. Keep Git and network work off the UI thread, and use queued signals for cross-thread delivery. The current shell only queries a library version and has no worker operations.
 
 ## Graphify (optional)
 
