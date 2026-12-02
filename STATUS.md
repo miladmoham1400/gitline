@@ -6,8 +6,8 @@ Planning last updated on 2026-12-02.
 - Active task — [GL-002](docs/tasks.md#gl-002)
 - Current owner — Milad
 - Working branch — codex/gl-002
-- Next step — Verify the three-platform CI run and resolve the native macOS arm64 toolchain mismatch
-- Recorded blocker — None
+- Next step — Decide whether to accept Rosetta compatibility or adopt a Qt SDK with native arm64 support
+- Recorded blocker — Qt 5.14.2 has an Intel-only macOS desktop SDK. Native macOS arm64 acceptance awaits a release architecture or Qt toolchain decision.
 
 ## Task Status
 
@@ -16,7 +16,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | Task | Status |
 | --- | --- |
 | [GL-001](docs/tasks.md#gl-001) | DONE |
-| [GL-002](docs/tasks.md#gl-002) | IN_PROGRESS |
+| [GL-002](docs/tasks.md#gl-002) | BLOCKED |
 | [GL-003](docs/tasks.md#gl-003) | TODO |
 | [GL-004](docs/tasks.md#gl-004) | TODO |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
@@ -54,7 +54,8 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-02 / Milad / GL-002 / codex/gl-002
 - Progress — Added the qmake C++17 Core, QObject ViewModel, QML shell, pinned Qt and libgit2 setup, QtTest and Qt Quick Test smoke targets, and a GitHub Actions matrix. Setup and test commands are in AGENTS.md.
 - Verified on Linux x86_64 — Built with qmake 3.1, Qt 5.14.2, and libgit2 1.9.7. The QtTest, Qt Quick Test, and application smoke runs passed. The workflow passed actionlint.
-- Next step — Inspect the remote Windows and Apple Silicon compatibility runs. The archived Qt 5.14.2 macOS SDK is x86_64. The Apple Silicon runner uses Rosetta, so native arm64 acceptance remains open pending an approved toolchain or architecture decision.
+- Verified from fresh checkouts — [GitHub Actions run 46891086718](https://github.com/miladmoham1400/gitline/actions/runs/46891086718) passed on Linux x86_64, Windows x64, and Apple Silicon under Rosetta. The tested implementation commit is ea35e8b.
+- Next step — Decide whether to accept Rosetta compatibility or adopt a Qt SDK with native arm64 support. Native macOS arm64 remains an open acceptance criterion. Resume GL-002 after the decision.
 
 ## Next Handoff Template
 
