@@ -23,6 +23,7 @@ qt_qml=$(qmake -query QT_INSTALL_QML)
 # Start with a new staging directory so removed dependencies cannot persist.
 staging=$(mktemp -d "$output/.appdir.XXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
+chmod 755 "$staging"
 mkdir -p "$staging/usr/"{bin,lib,plugins/platforms,qml,share/licenses} "$tools"
 
 install -m 755 "$repo/packaging/linux/AppRun" "$staging/AppRun"
