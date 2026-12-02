@@ -68,7 +68,11 @@ On Windows, start in the repository root in an x64 Native Tools Command Prompt w
     set QT_QUICK_BACKEND=
     bin\gitlane.exe
 
-The SDK helper builds libgit2 for local reads only. Git CLI writes and hosting networking belong to later tasks. Keep Git and network work off the UI thread, and use queued signals for cross-thread delivery. The current shell only queries a library version and has no worker operations.
+The SDK helper builds libgit2 for local reads. To display the HEAD of an existing repository, launch GitLane with `--repository "/path/to/repository"`. Run `python tests/smoke_repository.py build/bin/gitlane` (use `build/bin/gitlane.exe` on Windows) to verify HEAD rendering against temporary repositories.
+
+GitLane looks up Git on PATH unless an executable is provided with `--git-executable` or the `gitExecutable` string in `settings.json` in Qt's application config directory. On Linux this is normally `~/.config/GitLane/settings.json` or the equivalent under `XDG_CONFIG_HOME`. Use a full path to the executable. CLI actions require Git 2.43 or later. Repository reads remain available through libgit2.
+
+Keep Git and network work off the UI thread. Startup reads and Git capability probes run on a worker, with queued delivery to the ViewModel. The Git CLI service emits raw output for consumers. Its diagnostics use fixed messages that exclude paths, arguments, credentials, settings, and subprocess output. Git writes and hosting features belong to later tasks.
 
 ## Graphify (optional)
 

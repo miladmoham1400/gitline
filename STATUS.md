@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — Unassigned
-- Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-004](docs/tasks.md#gl-004)
+- Active task — [GL-004](docs/tasks.md#gl-004)
+- Current owner — Milad
+- Working branch — codex/gl-004
+- Next step — Implement and verify repository HEAD and Git executable handling
 - Recorded blocker — None
 
 ## Task Status
@@ -18,7 +18,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-001](docs/tasks.md#gl-001) | DONE |
 | [GL-002](docs/tasks.md#gl-002) | DONE |
 | [GL-003](docs/tasks.md#gl-003) | DONE |
-| [GL-004](docs/tasks.md#gl-004) | TODO |
+| [GL-004](docs/tasks.md#gl-004) | IN_PROGRESS |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
 | [GL-006](docs/tasks.md#gl-006) | TODO |
 | [GL-007](docs/tasks.md#gl-007) | TODO |
