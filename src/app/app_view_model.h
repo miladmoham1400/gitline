@@ -1,11 +1,13 @@
 #pragma once
 
+#include "history_models.h"
 #include "repo_session.h"
 
 #include <QObject>
 #include <QStringList>
 #include <QThread>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <vector>
 
@@ -27,7 +29,12 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QVariantList sidebarRows READ sidebarRows NOTIFY startupChanged)
     Q_PROPERTY(int activeRepository READ activeRepository NOTIFY startupChanged)
     Q_PROPERTY(bool sidebarVisible READ sidebarVisible NOTIFY startupChanged)
-    Q_PROPERTY(QVariantList graphRows READ graphRows NOTIFY graphRowsChanged)
+    Q_PROPERTY(QAbstractItemModel *graphModel READ graphModel CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *changedFiles READ changedFiles CONSTANT)
+    Q_PROPERTY(int selectedGraphRow READ selectedGraphRow NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedCommit READ selectedCommit NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantMap commitDetails READ commitDetails NOTIFY detailsChanged)
+    Q_PROPERTY(bool detailsPending READ detailsPending NOTIFY detailsChanged)
     Q_PROPERTY(int graphLaneCount READ graphLaneCount NOTIFY graphRowsChanged)
     Q_PROPERTY(int graphFirstRow READ graphFirstRow NOTIFY graphRowsChanged)
     Q_PROPERTY(bool graphCanGoNewer READ graphCanGoNewer NOTIFY graphChanged)
@@ -47,6 +54,8 @@ public:
     Q_INVOKABLE void toggleSidebar();
     Q_INVOKABLE void showNewerGraphPage();
     Q_INVOKABLE void showOlderGraphPage();
+    Q_INVOKABLE void selectGraphRow(int row);
+    Q_INVOKABLE void toggleChangedFolder(int row);
 
     QString backendVersion() const;
     QString repositoryState() const;
@@ -56,7 +65,12 @@ public:
     QString operationName() const;
     QVariantList repositoryTabs() const;
     QVariantList sidebarRows() const;
-    QVariantList graphRows() const;
+    QAbstractItemModel *graphModel() { return &graphModel_; }
+    QAbstractItemModel *changedFiles() { return &changedFiles_; }
+    int selectedGraphRow() const;
+    QString selectedCommit() const;
+    QVariantMap commitDetails() const;
+    bool detailsPending() const;
     int graphLaneCount() const;
     int graphFirstRow() const;
     bool graphCanGoOlder() const;
@@ -74,16 +88,22 @@ signals:
     void tabsChanged();
     void graphChanged();
     void graphRowsChanged();
+    void selectionChanged();
+    void detailsChanged();
 
 private:
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;
+    void refreshGraphModel();
+    void refreshCommitDetails();
     void prefetchActiveGraph();
     void requestGraphPage(int id);
 
     QThread workerThread_;
     RepositoryWorker *worker_;
     std::vector<RepoSession> sessions_;
+    GraphListModel graphModel_;
+    ChangedFilesModel changedFiles_;
     int activeId_ = 0;
     int nextId_ = 1;
     bool gitProbeDone_ = false;

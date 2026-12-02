@@ -8,6 +8,7 @@
         <file>Theme.qml</file>
         <file>GraphPreview.qml</file>
         <file>HistoryPage.qml</file>
+        <file>CommitDetailsPane.qml</file>
         <file>StagingPreview.qml</file>
         <file>brand-mark.png</file>
     </qresource>

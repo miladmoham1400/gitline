@@ -12,7 +12,12 @@ Rectangle {
     property var sidebarRows: []
     property int activeRepository: 0
     property bool sidebarVisible: false
-    property var graphRows: []
+    property var graphModel
+    property var changedFiles
+    property var commitDetails: ({})
+    property string selectedCommit
+    property int selectedGraphRow: -1
+    property bool detailsPending: false
     property int graphLaneCount: 0
     property int graphFirstRow: 0
     property bool graphCanGoNewer: false
@@ -21,6 +26,8 @@ Rectangle {
     property bool graphFailed: false
     signal graphNewerRequested()
     signal graphOlderRequested()
+    signal graphRowRequested(int row)
+    signal changedFolderRequested(int row)
     readonly property alias displayedGraphRows: historyPage.displayedRows
     signal repositoryOpenRequested(string path)
     signal repositoryActivateRequested(int tabId)
@@ -248,9 +255,14 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
                 visible: !shell.designPreview && shell.viewState !== "ready"
-                    && (shell.graphRows.length > 0 || shell.graphPending || shell.graphFailed)
+                    && (historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
-                rows: shell.graphRows
+                graphModel: shell.graphModel || null
+                changedFiles: shell.changedFiles || null
+                details: shell.commitDetails
+                selectedCommit: shell.selectedCommit
+                selectedRow: shell.selectedGraphRow
+                detailsPending: shell.detailsPending
                 headSummary: shell.headSummary
                 laneCount: shell.graphLaneCount
                 firstRow: shell.graphFirstRow
@@ -260,6 +272,8 @@ Rectangle {
                 failed: shell.graphFailed
                 onShowNewer: shell.graphNewerRequested()
                 onShowOlder: shell.graphOlderRequested()
+                onSelectRow: shell.graphRowRequested(row)
+                onToggleFolder: shell.changedFolderRequested(row)
             }
 
             Column {
