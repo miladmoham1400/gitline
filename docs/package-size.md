@@ -22,7 +22,7 @@ Follow the Linux build instructions in [AGENTS.md](../AGENTS.md), install `patch
 
 Use `size-report.txt` in the output directory. Download bytes are the size of the AppImage file. Installed bytes are reported as the sum of regular files in the extracted payload, excluding filesystem allocation overhead and links. Launch-in-place uses the AppImage file itself. Compare the same format, architecture, toolchain, compression settings, and measurement procedure.
 
-The allowlist ships the GitLane binary, selected Qt and ICU shared libraries, libgit2, the Qt Quick imports needed by the shell, and XCB/offscreen platform plugins. The package excludes the build SDK, headers, debug symbols, test binaries and libraries, QML type metadata, unused modules and plugins, and system Git. The Qt SDK runpath is removed from the application binary. The clean-machine smoke test uses an Ubuntu 24.04 container with system graphics and font dependencies, without a Qt SDK or a separate libgit2 installation.
+The allowlist ships the GitLane binary, selected Qt and ICU shared libraries, libgit2, the Qt Quick imports needed by the shell, and XCB/offscreen platform plugins. The package excludes the build SDK, headers, debug symbols, test binaries and libraries, QML type metadata, unused modules and plugins, and system Git. The Qt SDK runpath is removed from the application binary. The clean-machine smoke test uses an Ubuntu 24.04 container with system graphics, font, and Kerberos runtime libraries, without a Qt SDK or a separate libgit2 installation.
 
 ## Measuring other formats
 

@@ -112,7 +112,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD/build/package/GitLane-x86_64.AppImage:/fixture/GitLane.AppImage:ro" ubuntu:24.04 bash -euc '
             apt-get update -qq
-            apt-get install -y -qq xvfb xauth fonts-dejavu-core libgl1 libx11-xcb1 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 libatomic1
+            apt-get install -y -qq xvfb xauth fonts-dejavu-core libgl1 libx11-xcb1 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 libatomic1 libgssapi-krb5-2
             xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --smoke
             xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --design-preview --light --compact --staging --capture-design /tmp/gitlane.png
             test -s /tmp/gitlane.png
