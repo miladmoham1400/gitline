@@ -1,8 +1,15 @@
 # GitLane Implementation Tasks
 
-Execute tasks in ID order. [STATUS.md](../STATUS.md) tracks each task's status and owner. If a deferral is approved, update the affected tasks and dependencies in GL-001 to target the appropriate release.
+Execute tasks in ID order. [STATUS.md](../STATUS.md) tracks each task's status and owner. If a deferral is approved, update the affected tasks and dependencies in GL-001 to target the appropriate release. [Specification coverage](spec-coverage.md) maps the source sections to tasks and records open scope decisions.
 
 On fixed fixtures and reference hardware, the product targets a cold repository open under 500 ms, graph scrolling at 60 fps, status refresh under 100 ms on a 10,000-file repository, first search results under 1 s, RSS under 400 MB, and app startup under 1 s. GL-009 documents the sampling procedure, fixture version, reference machine, and CI thresholds. Compare package sizes against GL-003 by platform, format, and architecture.
+
+## Requirements across milestones
+
+- Keep the client local-first and usable without an application account. Use service credentials only for user-selected hosting or AI features. Include no telemetry in v1.
+- Keep Git and network operations off the UI thread, and refresh affected snapshots without reloading the full application state. Verify responsiveness for long or failed operations.
+- Extend generated fixtures and CI coverage as features land. Include history, merges, octopus merges, renames, conflicts, submodules, and large histories. Use real Git integration tests for mutations and compare refs and trees.
+- Preserve the v1 exclusions in the spec. Limit editing to conflict resolution and small edits, issue integration to hosting links, and the product to desktop. Leave team/cloud features, server components, and a plugin marketplace outside v1.
 
 ## M0 · Foundation and Design
 
@@ -11,15 +18,15 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Record kickoff decisions**
 
 - Prerequisite — None
-- Scope — Resolve the open decisions in docs/decisions.md and record the scope of each release.
-- Acceptance — Resolve all ten open items. Record the selected license and any deferred work.
+- Scope — Resolve the open decisions in docs/decisions.md and record the scope of each release, including the v1.0 exclusions in the product spec, the review-comment write phase, and any approved deferrals. Record a provisional installed footprint target only if it can be justified, otherwise assign the baseline and cap to GL-003.
+- Acceptance — Resolve all ten open items. Record the selected license, dependency distribution requirements, and any deferred work. Add the approved LICENSE file. If AI or repository health is deferred, update the task order so the deferred work cannot block v1.0.
 
 ### GL-002
 
 **Set up reproducible builds and CI**
 
 - Prerequisite — [GL-001](#gl-001)
-- Scope — Add CMake presets, dependency locking, a Core/ViewModel/QML skeleton, and a CI matrix.
+- Scope — Add CMake presets, dependency locking, a Core/ViewModel/QML skeleton, and a GitHub Actions CI matrix. Use C++20 with the approved Qt 6 toolchain and dependency manager. Keep Core free of UI and QML dependencies, route UI access through C++ QObject/ViewModels, and use queued signals for cross-thread communication. Configure QtTest and Qt Quick Test.
 - Acceptance — Build and run smoke tests from a fresh clone on Windows, macOS, and Linux. Document tool versions and installation, run, and test commands in AGENTS.md.
 
 ### GL-003
@@ -27,7 +34,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Establish the UI design and package size baseline**
 
 - Prerequisite — [GL-002](#gl-002)
-- Scope — Define color, typography, and spacing tokens and UI states. Sketch the graph and staging views and build a test Release package.
+- Scope — Define color, typography, and spacing tokens and UI states. Sketch the graph and staging views and build a test Release package. Use original branding and assets. Review the packaged runtime contents and remove unused modules, plugins, and assets while preserving clean-machine startup.
 - Acceptance — Capture light and dark themes at small and standard window sizes. Record download and installed size in bytes for each format, using consistent architecture and Qt versions for comparisons. Set initial size limits and keep debug symbols outside the packages.
 
 ### GL-004
@@ -35,7 +42,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Implement Git backends and launch the app shell**
 
 - Prerequisite — [GL-003](#gl-003)
-- Scope — Read HEAD with libgit2, implement GitCapabilities, and use asynchronous QProcess with separate arguments and error handling. Add settings and redacted logging.
+- Scope — Read HEAD with libgit2, implement GitCapabilities, and use asynchronous QProcess with separate arguments and error handling. Stream stdout and stderr, parse progress, and handle cancellation and environment settings. Use non-interactive Git credential behavior with configured credential helpers, including GIT_TERMINAL_PROMPT=0 where applicable. Detect the Git version and capabilities for worktrees, sparse checkout, and LFS. Set up JSON settings in the platform configuration directory and redacted logging. Keep Git work off the UI thread, give each active reader thread its own libgit2 repository handle, and implement or extend the reader for refs, history, trees, blobs, diffs, blame, status, and config in the corresponding feature tasks. Exercise normal Git hooks only through Git.
 - Acceptance — Launch the app shell and display HEAD on all three platforms. Cover repositories without commits, Unicode paths, and missing Git.
 
 ## M1 · Repository Browsing
@@ -45,7 +52,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add repository sessions and a sidebar**
 
 - Prerequisite — [GL-004](#gl-004)
-- Scope — Implement RepoSession, immutable snapshots, tabs, refs, and indicators for HEAD and stashes.
+- Scope — Implement RepoSession, immutable snapshots, tabs, refs, and indicators for HEAD and stashes. Implement open and close, tab state, per-repository settings, and cached refs, status, and graph windows. Expose one authoritative snapshot for HEAD, refs, status, and in-progress merge, rebase, and cherry-pick state as those operations become available. Add submodule and worktree sidebar sections in GL-022.
 - Acceptance — Keep repository data isolated between tabs. Cover detached HEAD, empty repositories, linked worktrees, and invalid repositories.
 
 ### GL-006
@@ -53,15 +60,15 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Implement the commit graph engine**
 
 - Prerequisite — [GL-005](#gl-005)
-- Scope — Implement a windowed topological walk and assign lanes in chunks with continuity across chunk boundaries.
-- Acceptance — Display approximately the first 2,000 rows while the remaining history loads. Produce reproducible output for linear, merge, and octopus merge fixtures.
+- Scope — Implement a windowed topological walk and assign lanes in chunks with continuity across chunk boundaries. Cache lane assignments, decorate commits with local and remote refs, tags, HEAD, and stash, and render forks and merges.
+- Acceptance — Display approximately the first 2,000 rows while the remaining history loads. Produce golden-file lane output for generated linear, merge, and octopus merge fixtures.
 
 ### GL-007
 
 **Build the graph view and commit details**
 
 - Prerequisite — [GL-006](#gl-006)
-- Scope — Expose graph data through QAbstractListModel, virtualize GraphView, render lanes in the scene graph, and show selected commits and changed files.
+- Scope — Expose graph data through QAbstractListModel, virtualize GraphView, render lanes in the scene graph, using a custom QQuickItem, and show selected commit metadata and a tree of changed files.
 - Acceptance — Scroll long histories without allocating UI items for every row. Support both keyboard and mouse selection.
 
 ### GL-008
@@ -69,7 +76,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Build the diff view**
 
 - Prerequisite — [GL-007](#gl-007)
-- Scope — Add inline and side-by-side layouts, word-level changes, whitespace options, large-file handling, and binary and image previews.
+- Scope — Add inline and side-by-side layouts, word-level changes, whitespace options, syntax highlighting, large-file handling, and binary and image previews.
 - Acceptance — Show additions, deletions, renames, and binary differences correctly. Keep the UI responsive when opening large files.
 
 ### GL-009
@@ -77,7 +84,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add search and run M1 benchmarks**
 
 - Prerequisite — [GL-008](#gl-008)
-- Scope — Filter by message, author, SHA, path, and date. Show ancestry links and add benchmarks.
+- Scope — Filter by message, author, SHA, path, and date. Show ancestry links in filtered graphs and stream results. Generate a fixed fixture and track benchmark results per commit in CI, using a fixed reference environment for time-sensitive gates.
 - Acceptance — Use the documented procedure to measure cold open, frame rate, RSS, startup, and search against the fixture and a pinned Linux kernel checkout. Meet the applicable targets.
 
 ## M2 · Local Changes and Commits
@@ -87,15 +94,15 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Refresh working tree status by scope**
 
 - Prerequisite — [GL-009](#gl-009)
-- Scope — Model index and working tree state. Add a watcher with an approximately 150 ms debounce and resynchronize after external changes.
-- Acceptance — Route changes to HEAD, the index, files, and linked worktree Git directories to the correct scopes. Measure processing latency and user-visible latency including debounce separately. Document which metric the 100 ms budget applies to.
+- Scope — Model index and working tree state. Add a watcher with an approximately 150 ms debounce and resynchronize after external changes. Invalidate only the affected HEAD, ref, index, or worktree state and propagate scoped refresh after Git writes.
+- Acceptance — Route changes to HEAD, the index, files, and linked worktree Git directories to the correct scopes. Measure processing latency and user-visible latency including debounce separately. Resolve the 100 ms target and 150 ms debounce together. If the target applies to end-to-end file-change latency, tune the debounce or event path to meet it. Record the approved interpretation and test it on the fixed 10,000-file fixture.
 
 ### GL-011
 
 **Serialize Git writes**
 
 - Prerequisite — [GL-010](#gl-010)
-- Scope — Build a write queue keyed by canonical repository identity. Report progress, support cancellation, refresh state, and return operation results.
+- Scope — Build a write queue keyed by canonical repository identity. Report progress, support cancellation, refresh state, and return operation results. Define the preview, run, and undo operation contract. Send scoped repository-change events after writes.
 - Acceptance — Serialize writes from two tabs on the same repository. Coordinate ref writes across worktrees that share refs. Expose recognizable states for cancellation and partial failure.
 
 ### GL-012
@@ -103,7 +110,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Implement recovery infrastructure**
 
 - Prerequisite — [GL-011](#gl-011)
-- Scope — Add previews, a persistent journal, backup refs, and protection for the index, working tree, and untracked files affected by an operation.
+- Scope — Add previews, a persistent journal, backup refs, and protection for the index, working tree, and untracked files affected by an operation. Before destructive writes, persist the operation, HEAD, affected refs, and timestamp and create recovery refs under refs/gitlane/backup/. Describe the expected changes in the preview.
 - Acceptance — Stop destructive operations if creating the snapshot fails. Test crashes and external changes after an operation. Verify recovery by comparing file contents, index state, and refs.
 
 ### GL-013
@@ -111,7 +118,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Stage files and create commits**
 
 - Prerequisite — [GL-012](#gl-012)
-- Scope — Support staging and unstaging entire files, commit and amend, commit templates, and normal Git hook execution.
+- Scope — Support staging and unstaging entire files, commit and amend, commit templates, and normal Git hook execution. Build the staging panel with separate staged and unstaged lists, a commit message box, and an amend toggle.
 - Acceptance — Run the stage-to-commit flow in Qt Quick Test. Cover hook failures and files with both staged and unstaged changes while preserving user data.
 
 ### GL-014
@@ -119,7 +126,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Build patches and discard selected changes**
 
 - Prerequisite — [GL-013](#gl-013)
-- Scope — Implement patch construction and previews for staging, unstaging, and discarding at file, hunk, and line granularity.
+- Scope — Implement patch construction and previews for staging, unstaging, and discarding at file, hunk, and line granularity. Apply partial index changes through Git, using git apply --cached where appropriate, and guard against unsafe binary or oversized selections.
 - Acceptance — Test line endings, renames, missing trailing newlines, and concurrent edits using fixtures. Verify recovery from discard at each level and rejection of invalid patches without partial changes.
 
 ## M3 · Branches and v0.1
@@ -156,14 +163,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-017](#gl-017)
 - Scope — Add merge, cherry-pick, revert, soft/mixed/hard reset, and range diff.
-- Acceptance — Use real Git to test successful operations, failures, conflicts, and recovery where applicable. Add a UI test for the branch-to-merge flow.
+- Acceptance — Use real Git to test successful operations, failures, conflicts, and recovery where applicable. Add a UI test for the branch-to-merge flow, including a preview for dragging a branch onto a merge target in the sidebar.
 
 ### GL-019
 
 **Build the conflict editor**
 
 - Prerequisite — [GL-018](#gl-018)
-- Scope — Show base, ours, and theirs in three panes. Support hunk selection, manual editing, and binary and rename conflicts.
+- Scope — Show base, ours, and theirs in three panes. Build the three-way merge model. Support accepting ours, theirs, or both per hunk, manual editing, picking a side for binary conflicts, and resolution of rename conflicts.
 - Acceptance — Verify that resolution produces the expected staged changes and that the underlying operation can continue or abort.
 
 ### GL-020
@@ -171,7 +178,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add standard and interactive rebase**
 
 - Prerequisite — [GL-019](#gl-019)
-- Scope — Support standard rebase and an interactive planner for reorder, reword, squash, fixup, continue, and abort.
+- Scope — Support standard rebase and an interactive planner for drag reorder, reword, squash, fixup, continue, and abort. Support drag-and-drop from the sidebar with an explicit rebase preview before execution.
 - Acceptance — Use fixtures to verify commit order, parent links, messages, and post-conflict state. Verify ref-change previews and recovery.
 
 ### GL-021
@@ -180,7 +187,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-020](#gl-020)
 - Scope — Add a workflow for interrupted operations, recovery, retention, and detection of external changes.
-- Acceptance — Document every destructive local action in a table with its effects and recovery method. Cover each with integration tests and state remote recovery limits explicitly.
+- Acceptance — Document every destructive local action in a table with its effects and recovery method. Cover each with integration tests against real Git in temporary repositories. Compare resulting refs and trees to expectations and fail CI for a destructive action with broken recovery. State remote recovery limits explicitly.
 
 ## M5 · Everyday Features and v0.5
 
@@ -189,7 +196,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add stash and repository features**
 
 - Prerequisite — [GL-021](#gl-021)
-- Scope — Implement stash push, apply, pop, and drop, plus submodules, worktrees, sparse checkout, and LFS.
+- Scope — Implement stash push, apply, pop, and drop, plus submodules, worktrees, sparse checkout, and LFS. Surface worktrees and submodules in the sidebar and use generated fixtures for submodule and linked worktree behavior.
 - Acceptance — Cover dirty states and conflicts. Display an appropriate message and UI state when the installed Git lacks a capability.
 
 ### GL-023
@@ -197,7 +204,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add productivity tools**
 
 - Prerequisite — [GL-022](#gl-022)
-- Scope — Implement Git Flow helpers, blame, file history, command palette, shortcuts, themes, and profiles.
+- Scope — Implement Git Flow helpers, blame, file history, keyboard-first command palette with fuzzy search over available actions, shortcuts, themes, and profiles. Persist settings and per-repository overrides as JSON in the platform configuration directory.
 - Acceptance — Run enabled commands from the palette, detect duplicate shortcuts, and restore per-repository settings after restart.
 
 ### GL-024
@@ -215,7 +222,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Define the hosting provider interface and integrate GitHub**
 
 - Prerequisite — [GL-024](#gl-024)
-- Scope — Implement HostingProvider using Qt Network, device flow or PAT authentication with QtKeychain, pull requests, checks, issue linking, and cloning.
+- Scope — Implement HostingProvider using Qt Network, device flow or PAT authentication with QtKeychain, PR listing, creation, details, status checks, read-only review comments, issue linking, and provider-driven cloning. Use async networking off the UI execution path.
 - Acceptance — Use mock responses to cover authentication errors, rate limits, and pagination. Store tokens exclusively in the OS keychain.
 
 ### GL-026
@@ -223,7 +230,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Integrate GitLab and show items needing attention**
 
 - Prerequisite — [GL-025](#gl-025)
-- Scope — Support hosted and self-hosted GitLab, merge requests and status, an attention list, and reading comments.
+- Scope — Support hosted and self-hosted GitLab, merge requests and status, issue linking, provider-driven cloning, and read-only review comments. Build the shared attention list across supported providers.
 - Acceptance — Test a self-hosted endpoint and TLS errors. List, create, and view merge requests in the app. Schedule writing review comments separately according to the product decision.
 
 ## M7 · Optional AI
@@ -233,7 +240,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Set up model connectivity and privacy controls**
 
 - Prerequisite — [GL-026](#gl-026)
-- Scope — Add an OpenAI-compatible client with Ollama as the preferred option. Keep AI disabled by default and add a per-repository Never Send setting.
+- Scope — Add an OpenAI-compatible client with Ollama as the preferred option. Keep AI disabled by default and add a per-repository Never Send setting. Support configurable compatible endpoints for local runtimes and gateways. Run requests asynchronously and keep any API credentials in the OS keychain.
 - Acceptance — Verify that no request occurs before explicit user action, that the preview matches the transmitted payload, and that Never Send blocks the request.
 
 ### GL-028
@@ -241,7 +248,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Implement AI workflows**
 
 - Prerequisite — [GL-027](#gl-027)
-- Scope — Generate commit messages, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
+- Scope — Generate commit messages from staged diffs, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
 - Acceptance — Test with a local model while offline. Apply suggestions in the UI only after user acceptance. Cover errors, cancellation, and large payloads.
 
 ## M8 · Additional Capabilities
@@ -267,7 +274,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Add repository health checks**
 
 - Prerequisite — [GL-030](#gl-030)
-- Scope — Find large files, scan locally for secrets, and suggest repository maintenance in the selected release.
+- Scope — Find large files, detect secrets locally using regex and entropy checks, find stale branches, and assist with gc and prune planning in the selected release.
 - Acceptance — Test positive and negative fixtures and verify that secrets stay out of persisted output. Define separate scope and acceptance criteria before adding gc or prune execution.
 
 ## M9 · Quality and v1.0
@@ -278,16 +285,16 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-031](#gl-031)
 - Scope — Review onboarding, keyboard navigation and focus, screen readers, contrast, HiDPI, and empty and error states.
-- Acceptance — Verify main flows on target platforms and record findings and screenshots. Prepare a video or GIF demonstrating three selected features, plus user and contributor guides.
+- Acceptance — Verify main flows on target platforms and record findings and screenshots. Update README with a demo GIF highlighting at least three differentiators. Add a short user guide and CONTRIBUTING with an architecture summary.
 
 ### GL-033
 
 **Build and publish v1.0**
 
 - Prerequisite — [GL-032](#gl-032)
-- Scope — Produce the Windows installer and portable package, signed and notarized macOS DMG, and Linux AppImage and Flatpak according to the agreed matrix. Add a link to the new version.
-- Acceptance — Smoke-test the actual packages on clean machines, verify package size and performance budgets, and record hashes and versions. Publish v1.0 after all acceptance criteria pass.
+- Scope — Produce the Windows installer and portable package, signed and notarized macOS DMG, and Linux AppImage and Flatpak according to the agreed matrix. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
+- Acceptance — Smoke-test the actual packages on clean machines, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
 
 ## After v1.0
 
-The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic diff, and Vim navigation. Before starting a feature, create a numbered task with acceptance criteria and dependencies.
+The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic or syntax-aware diff, and Vim navigation. Revisit opt-in crash reporting after v1.0. Review-comment writing is a later phase after read support, with its target release to be set in GL-001. Linux deb and rpm packages follow the initial Linux formats. Before starting a feature, create a numbered task with acceptance criteria and dependencies.

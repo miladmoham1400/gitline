@@ -1,19 +1,19 @@
-# وضعیت GitLane
+# GitLane Project Status
 
-آخرین به‌روزرسانی برنامه‌ریزی: ۲۰۲۶-۱۲-۰۲
+Planning last updated on 2026-12-02.
 
-- نقطهٔ شروع اعضا: [AGENTS.md](AGENTS.md)
-- تسک فعال: ندارد
-- مسئول نوبت: تعیین نشده
-- شاخهٔ کار: تعیین نشده
-- قدم بعدی: گرفتن نوبت و آغاز [GL-001](docs/tasks.md#gl-001)
-- مانع ثبت‌شده: ندارد
+- Contributor entry point — [AGENTS.md](AGENTS.md)
+- Active task — None
+- Current owner — Unassigned
+- Working branch — Unassigned
+- Next step — Take ownership of [GL-001](docs/tasks.md#gl-001) and begin the kickoff decisions
+- Recorded blocker — None
 
-## وضعیت تسک‌ها
+## Task Status
 
-TODO شروع‌نشده، IN_PROGRESS در حال انجام، BLOCKED تسک فعال متوقف‌شده با مانع مشخص، DONE تکمیل با شاهد پذیرش. در هر لحظه مجموع IN_PROGRESS و BLOCKED حداکثر یک مورد است.
+TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED means the active task has a documented blocker. DONE means completion has supporting acceptance evidence. At most one task can be IN_PROGRESS or BLOCKED at a time.
 
-| تسک | وضعیت |
+| Task | Status |
 | --- | --- |
 | [GL-001](docs/tasks.md#gl-001) | TODO |
 | [GL-002](docs/tasks.md#gl-002) | TODO |
@@ -49,18 +49,18 @@ TODO شروع‌نشده، IN_PROGRESS در حال انجام، BLOCKED تسک �
 | [GL-032](docs/tasks.md#gl-032) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
-## آخرین تحویل
+## Latest Handoff
 
-- انجام‌شده: سند محصول و برنامهٔ تسک‌ها، فایل ورود و روش تحویل نوبتی آماده شدند.
-- وضعیت محصول: پیاده‌سازی آغاز نشده است.
-- شواهد: فایل‌های برنامه در ریشه و docs. گزارش تست محصول پس از ایجاد نخستین build ثبت می‌شود.
-- ادامه: GL-001 تصمیم‌های باز را در docs/decisions.md پیگیری می‌کند.
+- Completed — Prepared the product reference, task plan, contributor entry point, and turn-based handoff process.
+- Product status — Implementation awaits kickoff.
+- Evidence — Planning files are in the repository root and docs directory. Record product test results after the first build.
+- Next step — Resolve the open choices in docs/decisions.md as part of GL-001.
 
-## قالب ثبت تحویل بعدی
+## Next Handoff Template
 
-- تاریخ / مسئول / شناسه / شاخه:
-- تغییرات و فایل‌ها:
-- دستورهای بررسی و نتیجه:
-- commit یا نشانی تغییرات در صورت وجود:
-- کار باقی‌مانده یا مانع:
-- اولین قدم قابل‌اجرا برای نفر بعد:
+- Date / owner / task ID / branch
+- Changes and files
+- Verification commands and actual results
+- Commit ID or link to changes, if available
+- Remaining work or blocker
+- First executable step for the next contributor

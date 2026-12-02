@@ -1,23 +1,23 @@
-# تصمیم‌های محصول و فنی
+# Product and Technical Decisions
 
-## موارد باز برای GL-001
+## Open Items for GL-001
 
-| موضوع | گزینهٔ مبنا از پیش‌نویس | ثبت نهایی موردنیاز |
+| Topic | Draft starting point | What to record |
 | --- | --- | --- |
-| نام و نشان | GitLane موقت است. نام پوشهٔ فعلی gitline است | نام محصول، شناسهٔ بسته و هویت بصری مستقل |
-| مجوز | MIT یا GPLv3 | انتخاب مجوز، شرایط اجزای بسته و فایل LICENSE پس از تصمیم |
-| رابط | Qt 6 و QML، گزینهٔ دیگر Qt Widgets | انتخاب و اثر بر گراف، طراحی و بسته‌بندی |
-| موتور Git | libgit2 برای خواندن و Git CLI برای نوشتن | انتخاب و به‌روزرسانی تسک‌های وابسته در صورت تغییر |
-| وابستگی‌ها | CMake با vcpkg یا Conan | انتخاب ابزار و سیاست قفل نسخه و تنظیم CI |
-| سیستم‌عامل | CI سه‌سکویی، محدودهٔ انتشار v0.1 باز است | سیستم‌عامل‌ها، معماری‌ها و قالب‌های انتشار هر نسخه |
-| AI | در 1.0 یا تعویق تا 1.1 | نسخهٔ هدف |
-| Repo Health | در M8 آمده و در معماری نامزد پس از 1.0 است | نسخهٔ هدف |
-| بودجهٔ بسته | سند هدف عددی ندارد | روش سنجش در GL-003 و سقف هر خروجی بر مبنای نخستین build |
-| نصب Git | سند Git سیستم را برای عملیات نوشتن در نظر گرفته | حداقل نسخه و سیاست وابستگی و تشخیص Git در نسخهٔ منتشرشده |
+| Name and branding | GitLane is a working name. The current directory is named gitline. | Product name, package identifier, and original visual identity |
+| License | MIT or GPLv3 | Selected license, distribution requirements for packaged components, and a LICENSE file after the decision |
+| User interface | Qt 6 and QML, with Qt Widgets as an option | Choice and its implications for the graph, design, and packaging |
+| Git backend | libgit2 for reads and the Git CLI for writes | Choice and updates to affected tasks if the backend changes |
+| Dependencies | CMake with vcpkg or Conan | Dependency manager, version locking policy, and CI setup |
+| Operating systems | CI on all three platforms. The v0.1 release scope is open. | Operating systems, architectures, and package formats for each release |
+| AI | Include in v1.0 or defer to v1.1 | Target release |
+| Repository health | Listed in M8 and identified elsewhere as a post-v1.0 candidate | Target release |
+| Package size budget | The spec has no numerical size target. | Measurement procedure in GL-003 and per-artifact limits based on the first build |
+| Git installation | The spec uses system Git for write operations. | Minimum supported Git version, dependency policy, and how the released app detects Git |
 
-## تصمیم‌های این برنامه‌ریزی
+## Planning Decisions
 
-- نوبت‌ها و تحویل داخل Git ثبت می‌شوند. STATUS.md مرجع وضعیت و docs/tasks.md مرجع محدوده و پذیرش است.
-- صف نوشتن و حداقل زیرساخت بازیابی به M2 منتقل شده‌اند. پنل کامل Undo و عملیات پیشرفته در M4 ادامه می‌یابند.
-- بسته‌بندی و سنجش حجم از M0 شروع می‌شوند و خروجی واقعی پیش از v0.1 آزموده می‌شود.
-- هر تغییر بعدی را با تاریخ، شناسهٔ تسک، دلیل و اثر بر کارهای بعدی زیر همین بخش ثبت کنید.
+- Record turns and handoffs in Git. Use STATUS.md for task status and docs/tasks.md for scope and acceptance criteria.
+- Schedule the write queue and minimum recovery infrastructure in M2. Continue with the full undo experience and advanced operations in M4.
+- Begin packaging and measuring size in M0. Test actual release artifacts before v0.1.
+- Record future changes below with the date, task ID, rationale, and impact on subsequent work.

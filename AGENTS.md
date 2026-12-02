@@ -1,19 +1,19 @@
-# شروع کار روی GitLane
+# Getting Started with GitLane
 
-هر عضو و دستیارش از این فایل شروع کند. [وضعیت پروژه](STATUS.md) صاحب نوبت، آخرین تحویل و قدم بعدی را نشان می‌دهد. [تسک‌ها](docs/tasks.md) محدوده و پذیرش هر شناسه را دارند. [سند محصول](docs/product-spec.md) پیش‌نویس مرجع است. پیشنهادها و بندهای تصمیم‌گیری آن در [تصمیم‌ها](docs/decisions.md) پیگیری می‌شوند.
+Start here when taking a turn, whether you are a contributor or an AI assistant. The [project status](STATUS.md) shows the current owner, latest handoff, and next step. The [task plan](docs/tasks.md) defines the scope and acceptance criteria for each task. The [product spec](docs/product-spec.md) is the reference draft. Its proposals and open choices are tracked in the [decision log](docs/decisions.md).
 
-## نصب و شروع
+## Setup
 
-برای نوبت نخست Git و یک ویرایشگر کافی است. در ریشهٔ مخزن این دستورها را بزنید:
+Git and a text editor are enough for the first turn. Run these commands from the repository root:
 
     git --version
     git status -sb
     git remote -v
     git log -5 --oneline
 
-تا قبل از نخستین commit، خطای git log طبیعی است. اگر origin موجود است با git fetch origin آخرین وضعیت شاخهٔ مشترک را بررسی کنید. قبل از شروع باید آخرین تحویل را داشته باشید. تغییرات محلی نفر قبلی را حفظ و با او هماهنگ کنید.
+Before the first commit, the Git log command will report that there is no history. If the origin remote is configured, run git fetch origin to check the latest state of the shared branch. Make sure your checkout has the latest handoff before starting. Preserve any local changes from the previous contributor and coordinate with them.
 
-برای پیاده‌سازی، ابزارهای مورد انتظار کامپایلر C++20، CMake، Qt 6 با Qt Quick و ابزار تست، ابزار مدیریت وابستگی، libgit2 و Git سیستم هستند. GL-001 انتخاب‌ها را قطعی می‌کند. GL-002 نسخه‌ها و دستورهای نصب، ساخت و تست هر سیستم‌عامل را همین‌جا ثبت می‌کند. QtKeychain و ابزارهای بسته‌بندی در تسک‌های مربوط اضافه می‌شوند.
+The expected implementation tools are a C++20 compiler, CMake, Qt 6 with Qt Quick and test tools, the dependency manager, libgit2, and system Git. GL-001 confirms those choices. GL-002 records the tool versions and the installation, build, and test commands for each platform here. The relevant tasks add QtKeychain and packaging tools.
 
 ## Graphify (optional)
 
@@ -33,16 +33,16 @@ From the repository root, ask the assistant to run the Graphify skill to generat
 
 Use the skill for semantic updates to documents. Check graph findings against the current source, and use [STATUS.md](STATUS.md) for task ownership and progress. Generated files in graphify-out/ stay local. The tool is optional for contributors and is separate from application builds, CI, and installers.
 
-## گرفتن نوبت و ادامهٔ کار
+## Taking a Turn and Resuming Work
 
-1. نوبت را با تیم هماهنگ کنید. شناسه، تحویل اخیر، تاریخچهٔ Git و فایل‌های مرتبط را بخوانید. اگر تسک فعال دارید، از قدم بعدی همان تسک ادامه دهید. اگر تسک صاحب دیگری دارد، تحویل صریح لازم است. اگر BLOCKED است، ابتدا مانع همان تسک را پیگیری کنید.
-2. در نبود تسک فعال، اولین TODO با وابستگی‌های DONE را بردارید. قبل از تغییر کد، آن را در STATUS.md به IN_PROGRESS ببرید و مسئول، شاخه و قدم بعد را ثبت کنید. مالکیت را از کانال مشترک تیم هم اعلام کنید. فایل وضعیت در یک checkout محلی به‌تنهایی بین اعضا قفل ایجاد نمی‌کند.
-3. قبل از ساخت فایل یا قابلیت، پیاده‌سازی و تست موجود و آخرین تحویل را بررسی کنید. فقط محدودهٔ تسک فعال را جلو ببرید. نیاز خارج از محدوده را با یک شناسهٔ جدید و وابستگی مشخص ثبت کنید.
-4. هنگام توقف، فایل‌ها، دستورها و نتایج واقعی، کار باقیمانده، مانع و اولین قدم جلسهٔ بعد را در وضعیت بنویسید. پیشرفت قابل‌تحویل را commit کنید و طبق روند تیم در شاخهٔ مشترک در دسترس نفر بعد قرار دهید. در صورت وجود، شناسهٔ commit پیشرفت را ثبت کنید.
-5. برای DONE، معیارهای پذیرش را با شواهد بررسی کنید، وضعیت و آخرین تحویل را به‌روز کنید و تسک فعال را آزاد کنید. تست اجرا‌نشده را با علت ثبت و معیار مربوط را باز نگه دارید. اگر کار نیمه‌تمام است، همان شناسه را همراه با قدم بعدی تحویل دهید.
+1. Coordinate your turn with the team. Read the task ID, latest handoff, Git history, and relevant files. If you have an active task, resume from its recorded next step. Get an explicit handoff if someone else owns the task. If the current task is BLOCKED, address that task's blocker first.
+2. When there is no active task, take the first TODO whose prerequisites are DONE. Before changing code, mark it IN_PROGRESS in STATUS.md and record the owner, branch, and next step. Announce ownership in the shared team channel. Coordinate ownership with the team because a status file in a local checkout cannot reserve the task across checkouts.
+3. Before adding a file or feature, review the existing implementation, tests, and handoff. Work within the active task's scope. Record out-of-scope work under a new task ID with its dependencies.
+4. When stopping, record the changed files, commands actually run and their results, remaining work, blockers, and the first step for the next turn. Commit work that is ready to hand off and make it available on the shared branch according to the team's workflow. Record an existing progress commit ID when available.
+5. Before marking a task DONE, verify its acceptance criteria with evidence, update the status and handoff, and release the active task. Record why any check could not run and leave its criterion open. Hand off unfinished work under the same task ID with its next step.
 
-## قواعد پیاده‌سازی
+## Implementation Rules
 
-- رابط QML از ViewModel استفاده می‌کند. Git و شبکه بیرون از مسیر UI اجرا می‌شوند.
-- عملیات نوشتن از صف همان مخزن عبور می‌کند. قبل از عمل مخرب بازیابی باید عملی و آزموده باشد. backup ref تاریخچهٔ commit را نگه می‌دارد. حفظ index و worktree جداگانه بررسی می‌شود.
-- طراحی، پاسخ‌گویی و حجم بسته از نخستین build اندازه‌گیری می‌شوند. تغییر قابل‌مشاهدهٔ UI را روی پنجرهٔ کوچک، keyboard focus و حالت‌های خالی، خطا و بارگذاری بررسی کنید.
+- QML accesses the application through ViewModels. Git and network work run off the UI thread.
+- Mutations go through the repository's write queue. Verify recovery before enabling a destructive action. Backup refs preserve commit history. Verify index and working-tree preservation separately.
+- Evaluate design, responsiveness, and package size from the first build. For visible UI changes, check small window sizes, keyboard focus, and empty, error, and loading states.
