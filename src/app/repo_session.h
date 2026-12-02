@@ -4,7 +4,10 @@
 
 #include <QString>
 
+#include <atomic>
+
 namespace gitlane {
+namespace core { struct CommitDetails; }
 
 struct RepoSession
 {
@@ -16,6 +19,10 @@ struct RepoSession
     std::shared_ptr<const core::RepositorySnapshot> snapshot;
     std::size_t graphPageIndex = 0;
     bool graphPending = false;
+    QString selectedCommit;
+    bool detailsPending = false;
+    std::shared_ptr<const core::CommitDetails> details;
+    std::shared_ptr<std::atomic_uint> detailGeneration = std::make_shared<std::atomic_uint>(0);
 };
 
 } // namespace gitlane

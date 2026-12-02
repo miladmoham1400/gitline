@@ -1,5 +1,6 @@
 #include "app_view_model.h"
 #include "commit_graph.h"
+#include "commit_details.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
@@ -229,8 +230,9 @@ private slots:
         QVERIFY(sidebarContains(view, QStringLiteral("first-stash")));
         QTRY_VERIFY(view.graphReady());
         bool stashDecorated = false;
-        for (const auto &row : view.graphRows()) {
-            for (const auto &ref : row.toMap().value("refs").toList()) {
+        const auto *graph = view.graphModel();
+        for (int row = 0; row < graph->rowCount(); ++row) {
+            for (const auto &ref : graph->data(graph->index(row, 0), gitlane::GraphListModel::Decorations).toList()) {
                 const auto data = ref.toMap();
                 if (data.value("kind").toInt() == int(gitlane::core::DecorationKind::Stash)
                     && data.value("label").toString().contains("first-stash"))
@@ -276,6 +278,72 @@ private slots:
         QCOMPARE(view.repositoryTabs().size(), 4);
     }
 
+
+    void showsSelectedCommitAndChangedFileTree()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto directory = root.path();
+        QVERIFY(fixtureGit(directory, {"init", "-b", "main"}));
+        QDir folder(directory);
+        QVERIFY(folder.mkdir("src"));
+        QVERIFY(folder.mkdir("docs"));
+        const auto write = [&folder](const QString &path, const QByteArray &contents) {
+            QFile file(folder.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+        };
+        QVERIFY(write("previous.txt", "a unique rename fixture\n"));
+        QVERIFY(write("removed.txt", "delete this\n"));
+        QVERIFY(write("src/working.txt", "before\n"));
+        QVERIFY(fixtureGit(directory, {"add", "."}));
+        QVERIFY(fixtureGit(directory, {"commit", "-m", "Root fixture"}, nullptr, 978307200));
+
+        QVERIFY(folder.rename("previous.txt", "docs/new-name.txt"));
+        QVERIFY(folder.remove("removed.txt"));
+        QVERIFY(write("docs/added.txt", "independent new file\n"));
+        QVERIFY(write("src/working.txt", "after\n"));
+        QVERIFY(fixtureGit(directory, {"add", "-A"}));
+        QVERIFY(fixtureGit(directory, {"commit", "-m", "Update fixture", "-m", "Preserve the full message."},
+                           nullptr, 978307201));
+
+        gitlane::AppViewModel view;
+        view.initialize({directory}, folder.filePath("missing-git"));
+        QTRY_COMPARE(view.graphModel()->rowCount(), 2);
+        QCOMPARE(view.selectedGraphRow(), -1);
+        view.selectGraphRow(0);
+        QTRY_VERIFY(!view.detailsPending());
+        QCOMPARE(view.selectedGraphRow(), 0);
+        const auto detail = view.commitDetails();
+        QCOMPARE(detail.value("author").toString(), QStringLiteral("GitLane Test"));
+        QCOMPARE(detail.value("email").toString(), QStringLiteral("fixture@example.invalid"));
+        QCOMPARE(detail.value("message").toString(), QStringLiteral("Update fixture\n\nPreserve the full message."));
+        QCOMPARE(detail.value("parents").toStringList().size(), 1);
+        QCOMPARE(detail.value("fileCount").toInt(), 4);
+        QVERIFY(detail.value("filesAvailable").toBool());
+
+        const auto *files = view.changedFiles();
+        const auto value = [files](int row, int role) { return files->data(files->index(row, 0), role); };
+        QCOMPARE(files->rowCount(), 6);
+        QCOMPARE(value(0, gitlane::ChangedFilesModel::Path).toString(), QStringLiteral("docs"));
+        QCOMPARE(value(2, gitlane::ChangedFilesModel::Path).toString(), QStringLiteral("docs/new-name.txt"));
+        QCOMPARE(value(2, gitlane::ChangedFilesModel::PreviousPath).toString(), QStringLiteral("previous.txt"));
+        QCOMPARE(value(2, gitlane::ChangedFilesModel::Kind).toInt(), int(gitlane::core::ChangeKind::Renamed));
+        view.toggleChangedFolder(0);
+        QCOMPARE(files->rowCount(), 4);
+        QVERIFY(!value(0, gitlane::ChangedFilesModel::Expanded).toBool());
+        view.toggleChangedFolder(0);
+        QCOMPARE(files->rowCount(), 6);
+        QVERIFY(value(0, gitlane::ChangedFilesModel::Expanded).toBool());
+
+        view.selectGraphRow(1);
+        view.selectGraphRow(0);
+        view.selectGraphRow(1);
+        QTRY_VERIFY(!view.detailsPending());
+        QCOMPARE(view.selectedGraphRow(), 1);
+        QCOMPARE(view.commitDetails().value("message").toString(), QStringLiteral("Root fixture"));
+        QVERIFY(view.commitDetails().value("parents").toStringList().isEmpty());
+        QCOMPARE(view.commitDetails().value("fileCount").toInt(), 3);
+    }
 
     void graphLanes_data()
     {

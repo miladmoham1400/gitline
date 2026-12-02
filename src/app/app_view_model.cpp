@@ -1,5 +1,6 @@
 #include "app_view_model.h"
 
+#include "commit_details.h"
 #include "commit_graph.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
@@ -7,6 +8,7 @@
 #include "private_log.h"
 #include "repo_settings.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
@@ -104,11 +106,15 @@ void AppViewModel::openRepository(const QString &path)
     }
 
     const int id = nextId_++;
-    sessions_.push_back({id, absolute, true, true, {}, {}});
+    RepoSession session;
+    session.id = id;
+    session.requestedPath = absolute;
+    sessions_.push_back(std::move(session));
     activeId_ = id;
     emit tabsChanged();
     emit startupChanged();
-    emit graphRowsChanged();
+    refreshGraphModel();
+    refreshCommitDetails();
     emit graphChanged();
 
     QMetaObject::invokeMethod(worker_, [this, id, absolute] {
@@ -150,7 +156,8 @@ void AppViewModel::activateRepository(int id)
         return;
     activeId_ = id;
     emit startupChanged();
-    emit graphRowsChanged();
+    refreshGraphModel();
+    refreshCommitDetails();
     emit graphChanged();
     prefetchActiveGraph();
 }
@@ -161,6 +168,7 @@ void AppViewModel::closeRepository(int id)
     if (session == sessions_.end())
         return;
 
+    ++*session->detailGeneration;
     const auto next = sessions_.erase(session);
     const bool active = id == activeId_;
     if (active)
@@ -171,7 +179,8 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
-        emit graphRowsChanged();
+        refreshGraphModel();
+        refreshCommitDetails();
         emit graphChanged();
         prefetchActiveGraph();
     }
@@ -362,7 +371,7 @@ void AppViewModel::showNewerGraphPage()
     if (!graphCanGoNewer())
         return;
     --findSession(sessions_, activeId_)->graphPageIndex;
-    emit graphRowsChanged();
+    refreshGraphModel();
     emit graphChanged();
 }
 
@@ -371,7 +380,7 @@ void AppViewModel::showOlderGraphPage()
     if (!graphCanGoOlder())
         return;
     ++findSession(sessions_, activeId_)->graphPageIndex;
-    emit graphRowsChanged();
+    refreshGraphModel();
     emit graphChanged();
     prefetchActiveGraph();
 }
@@ -420,7 +429,7 @@ void AppViewModel::requestGraphPage(int id)
             session->graphPending = false;
             if (id == activeId_) {
                 if (firstPage)
-                    emit graphRowsChanged();
+                    refreshGraphModel();
                 emit graphChanged();
                 if (firstPage)
                     prefetchActiveGraph();
@@ -444,39 +453,102 @@ int AppViewModel::graphFirstRow() const
     return page ? static_cast<int>(page->offset) + 1 : 0;
 }
 
-QVariantList AppViewModel::graphRows() const
+void AppViewModel::refreshGraphModel()
+{
+    const auto *session = activeSession();
+    graphModel_.setPage(activeGraphPage() ? session->snapshot->graph->pages[session->graphPageIndex]
+                                         : std::shared_ptr<const core::GraphPage>{});
+    emit graphRowsChanged();
+    emit selectionChanged();
+}
+
+void AppViewModel::refreshCommitDetails()
+{
+    const auto *session = activeSession();
+    changedFiles_.setDetails(session ? session->details : std::shared_ptr<const core::CommitDetails>{});
+    emit detailsChanged();
+}
+
+int AppViewModel::selectedGraphRow() const
+{
+    return graphModel_.indexForCommit(selectedCommit());
+}
+
+QString AppViewModel::selectedCommit() const
+{
+    const auto *session = activeSession();
+    return session ? session->selectedCommit : QString();
+}
+
+bool AppViewModel::detailsPending() const
+{
+    const auto *session = activeSession();
+    return session && session->detailsPending;
+}
+
+QVariantMap AppViewModel::commitDetails() const
+{
+    const auto *session = activeSession();
+    if (!session || !session->details)
+        return {};
+    const auto &details = *session->details;
+    QStringList parents;
+    for (const auto &parent : details.parents)
+        parents.append(QString::fromLatin1(parent.c_str()));
+    return {
+        {QStringLiteral("id"), QString::fromLatin1(details.id.c_str())},
+        {QStringLiteral("message"), QString::fromUtf8(details.message.c_str()).trimmed()},
+        {QStringLiteral("author"), QString::fromUtf8(details.author.c_str())},
+        {QStringLiteral("email"), QString::fromUtf8(details.email.c_str())},
+        {QStringLiteral("date"), QDateTime::fromSecsSinceEpoch(details.authorSeconds, Qt::OffsetFromUTC,
+                                                              details.authorOffsetMinutes * 60).toString(Qt::ISODate)},
+        {QStringLiteral("parents"), parents},
+        {QStringLiteral("filesAvailable"), details.filesAvailable},
+        {QStringLiteral("fileCount"), static_cast<int>(details.fileCount)},
+    };
+}
+
+void AppViewModel::toggleChangedFolder(int row)
+{
+    changedFiles_.toggleFolder(row);
+}
+
+void AppViewModel::selectGraphRow(int row)
 {
     const auto *page = activeGraphPage();
-    if (!page)
-        return {};
+    if (!page || row < 0 || static_cast<std::size_t>(row) >= page->rows.size())
+        return;
 
-    QVariantList rows;
-    rows.reserve(static_cast<int>(page->rows.size()));
-    for (const auto &row : page->rows) {
-        QVariantList through;
-        for (const auto lane : row.through)
-            through.append(static_cast<int>(lane));
-        QVariantList parents;
-        for (const auto lane : row.parentLanes)
-            parents.append(static_cast<int>(lane));
-        QVariantList refs;
-        for (const auto &ref : row.refs) {
-            refs.append(QVariantMap{
-                {QStringLiteral("label"), QString::fromUtf8(ref.label.c_str())},
-                {QStringLiteral("kind"), static_cast<int>(ref.kind)},
-            });
-        }
-        rows.append(QVariantMap{
-            {QStringLiteral("id"), QString::fromLatin1(row.id.c_str())},
-            {QStringLiteral("summary"), QString::fromUtf8(row.summary.c_str())},
-            {QStringLiteral("lane"), static_cast<int>(row.lane)},
-            {QStringLiteral("incoming"), row.incoming},
-            {QStringLiteral("through"), through},
-            {QStringLiteral("parents"), parents},
-            {QStringLiteral("refs"), refs},
-        });
-    }
-    return rows;
+    auto session = findSession(sessions_, activeId_);
+    const auto commit = page->rows[static_cast<std::size_t>(row)].id;
+    const auto id = QString::fromLatin1(commit.c_str());
+    if (session->selectedCommit == id)
+        return;
+
+    session->selectedCommit = id;
+    session->details.reset();
+    session->detailsPending = true;
+    const auto directory = session->snapshot->directory;
+    const int sessionId = session->id;
+    const auto generation = session->detailGeneration;
+    const unsigned int request = ++*generation;
+    QMetaObject::invokeMethod(worker_, [this, directory, commit, generation, request, sessionId] {
+        if (QThread::currentThread()->isInterruptionRequested() || generation->load() != request)
+            return;
+        const auto details = core::readCommitDetails(directory, commit);
+        QMetaObject::invokeMethod(this, [this, details, generation, request, sessionId] {
+            auto session = findSession(sessions_, sessionId);
+            if (session == sessions_.end() || generation->load() != request)
+                return;
+            session->detailsPending = false;
+            session->details = details;
+            if (sessionId == activeId_)
+                refreshCommitDetails();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+
+    emit selectionChanged();
+    refreshCommitDetails();
 }
 
 } // namespace gitlane

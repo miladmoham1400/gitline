@@ -4,6 +4,8 @@ QT += quick
 include(../../build-settings.pri)
 include(../core/link-core.pri)
 include(../services/git_services.pri)
+include(history_models.pri)
+include(graph_lane_item.pri)
 CONFIG -= app_bundle
 DESTDIR = ../../bin
 

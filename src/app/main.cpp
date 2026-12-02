@@ -1,4 +1,5 @@
 #include "app_view_model.h"
+#include "graph_lane_item.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -7,6 +8,7 @@
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <qqml.h>
 #include <QTimer>
 #include <QUrl>
 
@@ -44,6 +46,7 @@ int main(int argc, char *argv[])
     if (options.isSet(capture) && (!options.isSet(preview) || options.isSet(smoke)))
         options.showHelp(EXIT_FAILURE);
 
+    qmlRegisterType<gitlane::GraphLaneItem>("GitLane", 1, 0, "GraphLanes");
     gitlane::AppViewModel viewModel;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appViewModel"), &viewModel);
