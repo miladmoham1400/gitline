@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-005](docs/tasks.md#gl-005)
-- Current owner — Milad
-- Working branch — codex/gl-005
-- Next step — Build isolated repository sessions and validate sidebar and tab behavior
+- Active task — None
+- Current owner — Unassigned
+- Working branch — Unassigned
+- Next step — Create a task branch from updated main and claim [GL-006](docs/tasks.md#gl-006)
 - Recorded blocker — None
 
 ## Task Status
@@ -19,7 +19,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-002](docs/tasks.md#gl-002) | DONE |
 | [GL-003](docs/tasks.md#gl-003) | DONE |
 | [GL-004](docs/tasks.md#gl-004) | DONE |
-| [GL-005](docs/tasks.md#gl-005) | IN_PROGRESS |
+| [GL-005](docs/tasks.md#gl-005) | DONE |
 | [GL-006](docs/tasks.md#gl-006) | TODO |
 | [GL-007](docs/tasks.md#gl-007) | TODO |
 | [GL-008](docs/tasks.md#gl-008) | TODO |
@@ -51,10 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-004 / codex/gl-004
-- Completed — Added the libgit2 HEAD reader, QtCore Git process wrapper and capability detection, JSON executable settings, and fixed diagnostic messages. The shell reads repository HEAD on a worker and updates the UI through queued delivery.
-- Verified — [CI run 46905279493](https://github.com/miladmoham1400/gitline/actions/runs/46905279493) passed on Linux, Windows, and macOS under Rosetta. Repository smoke tests covered branch HEAD, detached HEAD, unborn HEAD, Unicode paths, and an unavailable Git executable. QtTest covered streaming, argument boundaries, progress, failure, cancellation, timeout, and version detection. The Linux AppImage remained within size caps and passed clean-environment startup. Local checks also exercised an empty Git PATH and isolated JSON settings.
-- Next step — Create the GL-005 branch from updated main. Reuse the HEAD reader and queued Qt backend for repository sessions, tabs, snapshots, and refs.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-005 / codex/gl-005
+- Completed — Added repository tabs and a refs sidebar for local and remote branches, tags, HEAD, and stashes. Each tab owns an immutable snapshot with its worktree path and operation state. Sidebar visibility is stored per canonical worktree. Results for closed tabs are discarded.
+- Verified — [CI run 46908133417](https://github.com/miladmoham1400/gitline/actions/runs/46908133417) passed on Linux, Windows, and macOS under Rosetta. Repository and UI tests cover isolated refs and preferences, attached and detached HEAD, unborn HEAD, invalid paths, linked worktrees, and opening and closing tabs. The Linux AppImage remained within size caps and passed clean-environment startup. Tested implementation commit 3b34f42.
+- Next step — Create the GL-006 branch from updated main and implement graph windows, using the existing immutable snapshot and refs. GL-010 will populate working-tree status and implement refresh.
 
 ## Next Handoff Template
 
