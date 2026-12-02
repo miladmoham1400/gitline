@@ -11,6 +11,9 @@
 
 namespace gitlane {
 
+class RepositoryWorker;
+namespace core { struct GraphPage; }
+
 class AppViewModel final : public QObject
 {
     Q_OBJECT
@@ -24,6 +27,13 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QVariantList sidebarRows READ sidebarRows NOTIFY startupChanged)
     Q_PROPERTY(int activeRepository READ activeRepository NOTIFY startupChanged)
     Q_PROPERTY(bool sidebarVisible READ sidebarVisible NOTIFY startupChanged)
+    Q_PROPERTY(QVariantList graphRows READ graphRows NOTIFY graphRowsChanged)
+    Q_PROPERTY(int graphLaneCount READ graphLaneCount NOTIFY graphRowsChanged)
+    Q_PROPERTY(int graphFirstRow READ graphFirstRow NOTIFY graphRowsChanged)
+    Q_PROPERTY(bool graphCanGoNewer READ graphCanGoNewer NOTIFY graphChanged)
+    Q_PROPERTY(bool graphCanGoOlder READ graphCanGoOlder NOTIFY graphChanged)
+    Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
+    Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
     Q_PROPERTY(bool gitUnavailable READ gitUnavailable NOTIFY startupChanged)
 
 public:
@@ -35,6 +45,8 @@ public:
     Q_INVOKABLE void activateRepository(int id);
     Q_INVOKABLE void closeRepository(int id);
     Q_INVOKABLE void toggleSidebar();
+    Q_INVOKABLE void showNewerGraphPage();
+    Q_INVOKABLE void showOlderGraphPage();
 
     QString backendVersion() const;
     QString repositoryState() const;
@@ -44,6 +56,14 @@ public:
     QString operationName() const;
     QVariantList repositoryTabs() const;
     QVariantList sidebarRows() const;
+    QVariantList graphRows() const;
+    int graphLaneCount() const;
+    int graphFirstRow() const;
+    bool graphCanGoOlder() const;
+    bool graphCanGoNewer() const;
+    bool graphPending() const;
+    bool graphFailed() const;
+    bool graphReady() const;
     int activeRepository() const { return activeId_; }
     bool sidebarVisible() const;
     bool gitUnavailable() const { return gitProbeDone_ && !gitAvailable_; }
@@ -52,12 +72,17 @@ public:
 signals:
     void startupChanged();
     void tabsChanged();
+    void graphChanged();
+    void graphRowsChanged();
 
 private:
     const RepoSession *activeSession() const;
+    const core::GraphPage *activeGraphPage() const;
+    void prefetchActiveGraph();
+    void requestGraphPage(int id);
 
     QThread workerThread_;
-    QObject *worker_;
+    RepositoryWorker *worker_;
     std::vector<RepoSession> sessions_;
     int activeId_ = 0;
     int nextId_ = 1;

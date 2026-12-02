@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-006](docs/tasks.md#gl-006)
+- Next step — Create a task branch from updated main and claim [GL-007](docs/tasks.md#gl-007)
 - Recorded blocker — None
 
 ## Task Status
@@ -20,7 +20,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-003](docs/tasks.md#gl-003) | DONE |
 | [GL-004](docs/tasks.md#gl-004) | DONE |
 | [GL-005](docs/tasks.md#gl-005) | DONE |
-| [GL-006](docs/tasks.md#gl-006) | TODO |
+| [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | TODO |
 | [GL-008](docs/tasks.md#gl-008) | TODO |
 | [GL-009](docs/tasks.md#gl-009) | TODO |
@@ -51,10 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-005 / codex/gl-005
-- Completed — Added repository tabs and a refs sidebar for local and remote branches, tags, HEAD, and stashes. Each tab owns an immutable snapshot with its worktree path and operation state. Sidebar visibility is stored per canonical worktree. Results for closed tabs are discarded.
-- Verified — [CI run 46908133417](https://github.com/miladmoham1400/gitline/actions/runs/46908133417) passed on Linux, Windows, and macOS under Rosetta. Repository and UI tests cover isolated refs and preferences, attached and detached HEAD, unborn HEAD, invalid paths, linked worktrees, and opening and closing tabs. The Linux AppImage remained within size caps and passed clean-environment startup. Tested implementation commit 3b34f42.
-- Next step — Create the GL-006 branch from updated main and implement graph windows, using the existing immutable snapshot and refs. GL-010 will populate working-tree status and implement refresh.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-006 / codex/gl-006
+- Completed — Added an ordered graph cursor and immutable graph pages per repository. The provisional history view draws commit lanes and shows HEAD, branch, remote, tag, and stash decorations. It publishes the first 2,048 rows and prefetches one older page for the active tab. libgit2 prepares topological order on the repository worker before emitting the first row.
+- Verified — [CI run 46911113218](https://github.com/miladmoham1400/gitline/actions/runs/46911113218) passed on Linux, Windows, and macOS under Rosetta. The golden linear, merge, and octopus fixtures matched in 1-, 2-, and 2,048-row chunks. A 2,305-commit shell fixture displayed 2,048 rows initially, and a shallow clone stopped at its boundary. Local checks also exercised Older and Newer between the 2,048-row and 257-row windows. The Linux AppImage stayed within the size caps and passed clean startup. Tested implementation commit 50b4612.
+- Next step — Create the GL-007 branch from updated main. Reuse the cached graph pages and lane vectors for the QAbstractListModel and custom QQuickItem renderer, then connect commit details. GL-009 owns the large-repository performance gate.
 
 ## Next Handoff Template
 

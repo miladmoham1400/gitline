@@ -1,0 +1,5 @@
+tip 0 new - -> 0,1,2 | HEAD | main
+third 2 in 0,1 -> 2
+right 1 in 0,2 -> 2
+left 0 in 2 -> 2 | origin/left
+root 2 in - -> - | base-tag

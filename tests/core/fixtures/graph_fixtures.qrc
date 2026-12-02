@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/graph-fixtures">
+        <file>linear.graph</file>
+        <file>merge.graph</file>
+        <file>octopus.graph</file>
+    </qresource>
+</RCC>

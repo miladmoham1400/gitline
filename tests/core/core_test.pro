@@ -11,3 +11,5 @@ DESTDIR = ../../bin
 INCLUDEPATH += ../../src/app
 HEADERS += ../../src/app/app_view_model.h ../../src/app/repo_session.h
 SOURCES += tst_core.cpp ../../src/app/app_view_model.cpp
+
+RESOURCES += fixtures/graph_fixtures.qrc

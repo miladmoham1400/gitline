@@ -1,4 +1,5 @@
 #include "app_view_model.h"
+#include "commit_graph.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
@@ -18,7 +19,8 @@ using gitlane::GitCommand;
 
 namespace {
 
-bool fixtureGit(const QString &path, const QStringList &arguments)
+bool fixtureGit(const QString &path, const QStringList &arguments,
+                QByteArray *output = nullptr, int timestamp = 0)
 {
     QProcess git;
     git.setWorkingDirectory(path);
@@ -29,17 +31,36 @@ bool fixtureGit(const QString &path, const QStringList &arguments)
 #else
     environment.insert(QStringLiteral("GIT_CONFIG_GLOBAL"), QStringLiteral("/dev/null"));
 #endif
+    if (timestamp > 0) {
+        const auto date = QStringLiteral("%1 +0000").arg(timestamp);
+        environment.insert(QStringLiteral("GIT_AUTHOR_DATE"), date);
+        environment.insert(QStringLiteral("GIT_COMMITTER_DATE"), date);
+    }
     git.setProcessEnvironment(environment);
     git.start(QStringLiteral("git"), QStringList{
         QStringLiteral("-c"), QStringLiteral("user.name=GitLane Test"),
         QStringLiteral("-c"), QStringLiteral("user.email=fixture@example.invalid"),
         QStringLiteral("-c"), QStringLiteral("commit.gpgsign=false"),
     } + arguments);
+    git.closeWriteChannel();
     if (!git.waitForFinished(15000) || git.exitStatus() != QProcess::NormalExit || git.exitCode() != 0) {
         qWarning().noquote() << git.readAllStandardError();
         return false;
     }
+    if (output)
+        *output = git.readAllStandardOutput().trimmed();
     return true;
+}
+
+QByteArray laneList(const std::vector<std::size_t> &lanes)
+{
+    QByteArray text;
+    for (const auto lane : lanes) {
+        if (!text.isEmpty())
+            text.append(',');
+        text.append(QByteArray::number(static_cast<qulonglong>(lane)));
+    }
+    return text.isEmpty() ? QByteArray("-") : text;
 }
 
 bool sidebarContains(const gitlane::AppViewModel &view, const QString &text)
@@ -206,6 +227,17 @@ private slots:
         QVERIFY(sidebarContains(view, QStringLiteral("first-tag")));
         QVERIFY(sidebarContains(view, QStringLiteral("origin/first-remote")));
         QVERIFY(sidebarContains(view, QStringLiteral("first-stash")));
+        QTRY_VERIFY(view.graphReady());
+        bool stashDecorated = false;
+        for (const auto &row : view.graphRows()) {
+            for (const auto &ref : row.toMap().value("refs").toList()) {
+                const auto data = ref.toMap();
+                if (data.value("kind").toInt() == int(gitlane::core::DecorationKind::Stash)
+                    && data.value("label").toString().contains("first-stash"))
+                    stashDecorated = true;
+            }
+        }
+        QVERIFY(stashDecorated);
         view.toggleSidebar();
         QVERIFY(!view.sidebarVisible());
 
@@ -242,6 +274,90 @@ private slots:
         QTRY_VERIFY(view.startupDone());
         QCOMPARE(view.headName(), QStringLiteral("second-branch"));
         QCOMPARE(view.repositoryTabs().size(), 4);
+    }
+
+
+    void graphLanes_data()
+    {
+        QTest::addColumn<QString>("fixture");
+        QTest::addColumn<int>("parentCount");
+        QTest::newRow("linear") << QStringLiteral("linear") << 1;
+        QTest::newRow("merge") << QStringLiteral("merge") << 2;
+        QTest::newRow("octopus") << QStringLiteral("octopus") << 3;
+    }
+
+    void graphLanes()
+    {
+        QFETCH(QString, fixture);
+        QFETCH(int, parentCount);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(fixtureGit(root.path(), {"init", "-b", "main"}));
+        QByteArray tree;
+        QVERIFY(fixtureGit(root.path(), {"mktree"}, &tree));
+
+        int date = 978307200;
+        auto create = [&](const QString &message, const QList<QByteArray> &parents, QByteArray &id) {
+            QStringList args{"commit-tree", QString::fromLatin1(tree), "-m", message};
+            for (const auto &parent : parents)
+                args << "-p" << QString::fromLatin1(parent);
+            return fixtureGit(root.path(), args, &id, ++date);
+        };
+        QByteArray base;
+        QVERIFY(create("root", {}, base));
+        QByteArray left;
+        QVERIFY(create("left", {base}, left));
+        QByteArray right;
+        QByteArray third;
+        if (parentCount >= 2)
+            QVERIFY(create("right", {base}, right));
+        if (parentCount == 3)
+            QVERIFY(create("third", {base}, third));
+
+        QList<QByteArray> parents{left};
+        if (!right.isEmpty())
+            parents << right;
+        if (!third.isEmpty())
+            parents << third;
+        QByteArray tip;
+        QVERIFY(create("tip", parents, tip));
+        QVERIFY(fixtureGit(root.path(), {"update-ref", "refs/heads/main", QString::fromLatin1(tip)}));
+        QVERIFY(fixtureGit(root.path(), {"update-ref", "refs/remotes/origin/left", QString::fromLatin1(left)}));
+        QVERIFY(fixtureGit(root.path(), {"tag", "-a", "base-tag", "-m", "annotated", QString::fromLatin1(base)},
+                           nullptr, date + 1));
+
+        const auto snapshot = gitlane::core::readRepository(root.path().toUtf8().toStdString());
+        QVERIFY(snapshot);
+        QFile expected(QStringLiteral(":/graph-fixtures/%1.graph").arg(fixture));
+        QVERIFY(expected.open(QIODevice::ReadOnly | QIODevice::Text));
+        const auto golden = expected.readAll();
+
+        for (const std::size_t chunk : {1u, 2u, 2048u}) {
+            gitlane::core::GraphWalk graph(*snapshot);
+            QByteArray serialized;
+            std::size_t offset = 0;
+            bool complete = false;
+            while (!complete) {
+                const auto page = graph.nextPage(chunk);
+                QVERIFY(!page->failed);
+                QCOMPARE(page->offset, offset);
+                QVERIFY(page->rows.size() <= chunk);
+                QVERIFY(page->complete || !page->rows.empty());
+                offset += page->rows.size();
+                complete = page->complete;
+                QVERIFY(offset <= 5u);
+                for (const auto &row : page->rows) {
+                    serialized += QByteArray::fromStdString(row.summary) + ' '
+                        + QByteArray::number(static_cast<qulonglong>(row.lane))
+                        + (row.incoming ? " in " : " new ") + laneList(row.through)
+                        + " -> " + laneList(row.parentLanes);
+                    for (const auto &ref : row.refs)
+                        serialized += " | " + QByteArray::fromStdString(ref.label);
+                    serialized += '\n';
+                }
+            }
+            QCOMPARE(serialized, golden);
+        }
     }
 
 };
