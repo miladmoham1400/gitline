@@ -15,6 +15,24 @@
 
 برای پیاده‌سازی، ابزارهای مورد انتظار کامپایلر C++20، CMake، Qt 6 با Qt Quick و ابزار تست، ابزار مدیریت وابستگی، libgit2 و Git سیستم هستند. GL-001 انتخاب‌ها را قطعی می‌کند. GL-002 نسخه‌ها و دستورهای نصب، ساخت و تست هر سیستم‌عامل را همین‌جا ثبت می‌کند. QtKeychain و ابزارهای بسته‌بندی در تسک‌های مربوط اضافه می‌شوند.
 
+## Graphify (optional)
+
+Graphify helps contributors and AI assistants explore code structure and dependencies. Install the tested CLI version once per workstation:
+
+    pipx install graphifyy==0.9.72
+    graphify --version
+
+To install its Codex skill, run:
+
+    graphify install --platform codex
+
+From the repository root, ask the assistant to run the Graphify skill to generate the initial graph. Once code is present, refresh the code graph and query it with:
+
+    graphify update .
+    graphify query "Where is the Git write queue implemented?"
+
+Use the skill for semantic updates to documents. Check graph findings against the current source, and use [STATUS.md](STATUS.md) for task ownership and progress. Generated files in graphify-out/ stay local. The tool is optional for contributors and is separate from application builds, CI, and installers.
+
 ## گرفتن نوبت و ادامهٔ کار
 
 1. نوبت را با تیم هماهنگ کنید. شناسه، تحویل اخیر، تاریخچهٔ Git و فایل‌های مرتبط را بخوانید. اگر تسک فعال دارید، از قدم بعدی همان تسک ادامه دهید. اگر تسک صاحب دیگری دارد، تحویل صریح لازم است. اگر BLOCKED است، ابتدا مانع همان تسک را پیگیری کنید.
