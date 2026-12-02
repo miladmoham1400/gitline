@@ -44,6 +44,19 @@ def main():
         smoke(repo, head)
         print("Branch and detached HEAD displayed from a Unicode repository path", flush=True)
 
+        linked = Path(folder) / "linked worktree"
+        git(repo, "worktree", "add", "-b", "linked", str(linked))
+        git(
+            linked,
+            "-c", "user.name=GitLane Smoke",
+            "-c", "user.email=smoke@example.invalid",
+            "-c", "commit.gpgsign=false",
+            "commit", "--allow-empty", "-m", "Linked fixture",
+        )
+        linked_head = "HEAD " + git(linked, "rev-parse", "HEAD")
+        smoke(repo, linked_head, "--repository", str(linked))
+        print("The last repository tab displays its linked worktree's own HEAD", flush=True)
+
         missing = str(Path(folder) / "git-not-installed")
         smoke(repo, head, "--git-executable", missing, "--expect-git-unavailable")
         print("HEAD displayed and unavailable-Git notice shown with a missing executable", flush=True)

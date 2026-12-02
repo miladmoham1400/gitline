@@ -27,7 +27,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption staging(QStringLiteral("staging"), QStringLiteral("Show the staging design preview."));
     const QCommandLineOption capture(QStringLiteral("capture-design"), QStringLiteral("Save the design preview and exit."),
                                      QStringLiteral("png"));
-    const QCommandLineOption repository(QStringLiteral("repository"), QStringLiteral("Read HEAD from a repository."),
+    const QCommandLineOption repository(QStringLiteral("repository"), QStringLiteral("Open a repository tab. Repeat to open more tabs."),
                                         QStringLiteral("path"));
     const QCommandLineOption gitExecutable(QStringLiteral("git-executable"), QStringLiteral("Override the Git executable."),
                                            QStringLiteral("path"));
@@ -80,7 +80,7 @@ int main(int argc, char *argv[])
     }
 
     if (!options.isSet(preview))
-        viewModel.initialize(options.value(repository), options.value(gitExecutable));
+        viewModel.initialize(options.values(repository), options.value(gitExecutable));
 
     return app.exec();
 }

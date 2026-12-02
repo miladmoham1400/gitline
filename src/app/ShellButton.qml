@@ -22,6 +22,7 @@ Rectangle {
         id: caption
         anchors.centerIn: parent
         text: button.label
+        textFormat: Text.PlainText
         color: button.selected ? theme.accent : theme.text
         font.pixelSize: theme.small
         font.bold: button.selected

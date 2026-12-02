@@ -2,9 +2,10 @@
 
 #include <git2.h>
 
+#include <algorithm>
 #include <array>
-#include <memory>
 #include <string_view>
+#include <utility>
 
 namespace gitlane::core {
 namespace {
@@ -18,24 +19,21 @@ public:
     const bool initialized;
 };
 
-} // namespace
-
-RepositoryHead readHead(const std::string &utf8Path)
+std::string oidText(const git_oid *oid)
 {
-    Libgit2Session session;
-    if (!session.initialized)
+    if (!oid)
         return {};
+    std::array<char, GIT_OID_MAX_HEXSIZE + 1> hex{};
+    git_oid_tostr(hex.data(), hex.size(), oid);
+    return hex.data();
+}
 
-    git_repository *rawRepository = nullptr;
-    if (git_repository_open(&rawRepository, utf8Path.c_str()) != 0)
-        return {};
-
-    const std::unique_ptr<git_repository, decltype(&git_repository_free)>
-        repository(rawRepository, git_repository_free);
+RepositoryHead readHead(git_repository *repository)
+{
     git_reference *rawHead = nullptr;
-    const int result = git_repository_head(&rawHead, repository.get());
+    const int result = git_repository_head(&rawHead, repository);
     if (result == GIT_EUNBORNBRANCH) {
-        if (git_reference_lookup(&rawHead, repository.get(), "HEAD") != 0)
+        if (git_reference_lookup(&rawHead, repository, "HEAD") != 0)
             return {HeadState::Unborn, {}, {}};
 
         const std::unique_ptr<git_reference, decltype(&git_reference_free)>
@@ -52,15 +50,101 @@ RepositoryHead readHead(const std::string &utf8Path)
 
     const std::unique_ptr<git_reference, decltype(&git_reference_free)>
         head(rawHead, git_reference_free);
-    const auto *oid = git_reference_target(head.get());
-    if (!oid)
+    auto id = oidText(git_reference_target(head.get()));
+    if (id.empty())
         return {};
-
-    std::array<char, GIT_OID_MAX_HEXSIZE + 1> hex{};
-    git_oid_tostr(hex.data(), hex.size(), oid);
     const bool branch = git_reference_is_branch(head.get());
     return {branch ? HeadState::Branch : HeadState::Detached,
-            branch ? git_reference_shorthand(head.get()) : "", hex.data()};
+            branch ? git_reference_shorthand(head.get()) : "", std::move(id)};
+}
+
+bool readRefs(git_repository *repository, std::vector<RepositoryRef> &refs)
+{
+    git_reference_iterator *rawIterator = nullptr;
+    if (git_reference_iterator_new(&rawIterator, repository) != 0)
+        return false;
+    const std::unique_ptr<git_reference_iterator, decltype(&git_reference_iterator_free)>
+        iterator(rawIterator, git_reference_iterator_free);
+
+    git_reference *rawRef = nullptr;
+    int result = 0;
+    while ((result = git_reference_next(&rawRef, iterator.get())) == 0) {
+        const std::unique_ptr<git_reference, decltype(&git_reference_free)>
+            ref(rawRef, git_reference_free);
+        if (git_reference_type(ref.get()) == GIT_REFERENCE_SYMBOLIC)
+            continue;
+
+        RefKind kind;
+        if (git_reference_is_branch(ref.get()))
+            kind = RefKind::Local;
+        else if (git_reference_is_remote(ref.get()))
+            kind = RefKind::Remote;
+        else if (git_reference_is_tag(ref.get()))
+            kind = RefKind::Tag;
+        else
+            continue;
+
+        refs.push_back({kind, git_reference_shorthand(ref.get()), oidText(git_reference_target(ref.get()))});
+    }
+    if (result != GIT_ITEROVER)
+        return false;
+
+    std::sort(refs.begin(), refs.end(), [](const RepositoryRef &a, const RepositoryRef &b) {
+        return a.kind == b.kind ? a.name < b.name : a.kind < b.kind;
+    });
+    const auto appendStash = [](size_t index, const char *message, const git_oid *oid, void *data) {
+        auto &refs = *static_cast<std::vector<RepositoryRef> *>(data);
+        std::string name = "stash@{" + std::to_string(index) + "}";
+        if (message && *message)
+            name += " " + std::string(message);
+        refs.push_back({RefKind::Stash, std::move(name), oidText(oid)});
+        return 0;
+    };
+    return git_stash_foreach(repository, appendStash, &refs) == 0;
+}
+
+RepositoryOperation operation(git_repository *repository)
+{
+    switch (git_repository_state(repository)) {
+    case GIT_REPOSITORY_STATE_NONE:
+        return RepositoryOperation::None;
+    case GIT_REPOSITORY_STATE_MERGE:
+        return RepositoryOperation::Merge;
+    case GIT_REPOSITORY_STATE_REBASE:
+    case GIT_REPOSITORY_STATE_REBASE_INTERACTIVE:
+    case GIT_REPOSITORY_STATE_REBASE_MERGE:
+        return RepositoryOperation::Rebase;
+    case GIT_REPOSITORY_STATE_CHERRYPICK:
+    case GIT_REPOSITORY_STATE_CHERRYPICK_SEQUENCE:
+        return RepositoryOperation::CherryPick;
+    default:
+        return RepositoryOperation::Other;
+    }
+}
+
+} // namespace
+
+std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8Path)
+{
+    Libgit2Session session;
+    if (!session.initialized)
+        return {};
+
+    git_repository *rawRepository = nullptr;
+    if (git_repository_open(&rawRepository, utf8Path.c_str()) != 0)
+        return {};
+
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)>
+        repository(rawRepository, git_repository_free);
+    auto snapshot = std::make_shared<RepositorySnapshot>();
+    snapshot->head = readHead(repository.get());
+    if (snapshot->head.state == HeadState::Unavailable || !readRefs(repository.get(), snapshot->refs))
+        return {};
+
+    const char *workDirectory = git_repository_workdir(repository.get());
+    snapshot->directory = workDirectory ? workDirectory : git_repository_path(repository.get());
+    snapshot->operation = operation(repository.get());
+    return snapshot;
 }
 
 } // namespace gitlane::core

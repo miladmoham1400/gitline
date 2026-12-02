@@ -8,4 +8,6 @@ CONFIG += testcase console
 CONFIG -= app_bundle
 DESTDIR = ../../bin
 
-SOURCES += tst_core.cpp
+INCLUDEPATH += ../../src/app
+HEADERS += ../../src/app/app_view_model.h ../../src/app/repo_session.h
+SOURCES += tst_core.cpp ../../src/app/app_view_model.cpp
