@@ -12,7 +12,7 @@ Local Release build on Ubuntu 26.04 x86_64 using GCC 15.2 and the pinned SDKs. B
 | zstd level 19 | 24,369,656 | 67,330,056 |
 | Initial caps, rounded up to whole MiB | 25,165,824 | 68,157,440 |
 
-CI records exact measurements from Ubuntu 24.04 with the same packaging recipe and checks both caps. Review any cap change alongside the package contents and a clean startup result.
+The [Ubuntu 24.04 CI build](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) measured **24,361,464 download bytes** and **67,289,280 extracted payload bytes** in the [test artifact](https://github.com/miladmoham1400/gitline/actions/runs/46902610310/artifacts/15617505151). CI checks both caps. Review any cap change alongside the package contents and a clean startup result.
 
 ## Reproduce and inspect the AppImage
 

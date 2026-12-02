@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-003](docs/tasks.md#gl-003)
-- Current owner — Milad
-- Working branch — codex/gl-003
-- Next step — Build the design preview and measure the first Release package
+- Active task — None
+- Current owner — Unassigned
+- Working branch — Unassigned
+- Next step — Create a task branch from updated main and claim [GL-004](docs/tasks.md#gl-004)
 - Recorded blocker — None
 
 ## Task Status
@@ -17,7 +17,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | --- | --- |
 | [GL-001](docs/tasks.md#gl-001) | DONE |
 | [GL-002](docs/tasks.md#gl-002) | DONE |
-| [GL-003](docs/tasks.md#gl-003) | IN_PROGRESS |
+| [GL-003](docs/tasks.md#gl-003) | DONE |
 | [GL-004](docs/tasks.md#gl-004) | TODO |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
 | [GL-006](docs/tasks.md#gl-006) | TODO |
@@ -51,12 +51,11 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-002 / codex/gl-002
-- Progress — Added the qmake C++17 Core, QObject ViewModel, QML shell, pinned Qt and libgit2 setup, QtTest and Qt Quick Test smoke targets, and a GitHub Actions matrix. Setup and test commands are in AGENTS.md.
-- Verified on Linux x86_64 — Built with qmake 3.1, Qt 5.14.2, and libgit2 1.9.7. The QtTest, Qt Quick Test, and application smoke runs passed. The workflow passed actionlint.
-- Verified from fresh checkouts — [GitHub Actions run 46891086718](https://github.com/miladmoham1400/gitline/actions/runs/46891086718) passed on Linux x86_64, Windows x64, and Apple Silicon under Rosetta. The tested implementation commit is ea35e8b.
-- Acceptance — Milad approved macOS x86_64 under Rosetta 2 on Apple Silicon. The successful run covers the approved three-platform matrix. The build and test files match the tested commit.
-- Next step — Create the GL-003 branch from updated main, then claim the task and start UI design and package size baselines.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-003 / codex/gl-003
+- Completed — Defined light and dark tokens, workspace states, and history and staging previews. Captured both themes at 1280 × 800 and 760 × 620. Added the original mark, Linux test AppImage recipe, and format-specific measurement plan.
+- Verification — [CI run 46902610310](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) passed QtTest, Qt Quick Test, and startup on Linux, Windows, and macOS under Rosetta. On clean Ubuntu without the SDK, the AppImage launched and captured the staging preview. Its download was 24,361,464 bytes and its extracted payload was 67,289,280 bytes. Both met the initial caps.
+- Evidence — [Design reference](docs/design/README.md), [package size report](docs/package-size.md), and tested implementation commit aa19ae6.
+- Next step — Create the GL-004 branch from updated main, then claim the task and implement the Git backend and shell startup requirements.
 
 ## Next Handoff Template
 

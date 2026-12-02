@@ -1,6 +1,6 @@
 # GitLane design reference
 
-The GL-003 preview uses a sample repository. Start the regular shell without arguments for the empty workspace. The preview does not open a repository or perform Git operations.
+The GL-003 preview uses a sample repository. Start the regular shell without arguments for the empty workspace. The preview does not open a repository or perform Git operations. The sample lane drawing is a visual reference for the production graph in GL-007.
 
 ## Layout
 
