@@ -96,6 +96,11 @@ void ChangedFilesModel::setDetails(std::shared_ptr<const core::CommitDetails> de
     endResetModel();
 }
 
+const core::ChangedPath *ChangedFilesModel::pathAt(int row) const
+{
+    return row >= 0 && row < rowCount() ? &details_->paths[visibleRows_[static_cast<std::size_t>(row)]] : nullptr;
+}
+
 void ChangedFilesModel::toggleFolder(int row)
 {
     if (row < 0 || row >= rowCount())

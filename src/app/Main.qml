@@ -32,6 +32,7 @@ Window {
         sidebarVisible: appViewModel.sidebarVisible
         graphModel: appViewModel.graphModel
         changedFiles: appViewModel.changedFiles
+        diffModel: appViewModel.diffModel
         commitDetails: appViewModel.commitDetails
         selectedCommit: appViewModel.selectedCommit
         selectedGraphRow: appViewModel.selectedGraphRow
@@ -46,6 +47,7 @@ Window {
         onGraphOlderRequested: appViewModel.showOlderGraphPage()
         onGraphRowRequested: appViewModel.selectGraphRow(row)
         onChangedFolderRequested: appViewModel.toggleChangedFolder(row)
+        onChangedFileRequested: appViewModel.openChangedFile(row)
         onRepositoryOpenRequested: appViewModel.openRepository(path)
         onRepositoryActivateRequested: appViewModel.activateRepository(tabId)
         onRepositoryCloseRequested: appViewModel.closeRepository(tabId)

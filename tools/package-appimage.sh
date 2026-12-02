@@ -24,7 +24,7 @@ qt_qml=$(qmake -query QT_INSTALL_QML)
 staging=$(mktemp -d "$output/.appdir.XXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 chmod 755 "$staging"
-mkdir -p "$staging/usr/"{bin,lib,plugins/platforms,qml,share/licenses} "$tools"
+mkdir -p "$staging/usr/"{bin,lib,plugins/platforms,plugins/imageformats,qml,share/licenses} "$tools"
 
 install -m 755 "$repo/packaging/linux/AppRun" "$staging/AppRun"
 install -m 644 "$repo/packaging/linux/$appid.desktop" "$staging/"
@@ -42,6 +42,7 @@ for module in data i18n uc; do
 done
 install -m 755 "$GITLANE_LIBGIT2_PREFIX/lib/libgit2.so.1.9" "$staging/usr/lib/"
 install -m 755 "$qt_plugins/platforms/"libq{xcb,offscreen}.so "$staging/usr/plugins/platforms/"
+install -m 755 "$qt_plugins/imageformats/"libq{gif,jpeg}.so "$staging/usr/plugins/imageformats/"
 
 for module in QtQuick.2 QtQuick/Window.2 QtQuick/Layouts; do
     mkdir -p "$staging/usr/qml/$module"

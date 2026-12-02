@@ -1,6 +1,7 @@
 #include "app_view_model.h"
 #include "commit_graph.h"
 #include "commit_details.h"
+#include "file_diff.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
@@ -8,6 +9,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QSignalSpy>
@@ -343,6 +345,108 @@ private slots:
         QCOMPARE(view.commitDetails().value("message").toString(), QStringLiteral("Root fixture"));
         QVERIFY(view.commitDetails().value("parents").toStringList().isEmpty());
         QCOMPARE(view.commitDetails().value("fileCount").toInt(), 3);
+    }
+
+    void comparesFilesAndBoundsPreviews()
+    {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto directory = root.path();
+        QDir folder(directory);
+        const auto write = [&folder](const QString &path, const QByteArray &contents) {
+            QFile file(folder.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size();
+        };
+        QVERIFY(fixtureGit(directory, {"init", "-b", "main"}));
+        QVERIFY(write("words.cpp", "int result = first + second;\n"));
+        QVERIFY(write("space.txt", "a b\n"));
+        QVERIFY(write("removed.txt", "remove me\n"));
+        QVERIFY(write("rename.txt", "keep identical data\n"));
+        QVERIFY(write("binary.dat", QByteArray("\0old", 4)));
+        QImage image(4, 4, QImage::Format_ARGB32);
+        image.fill(Qt::red);
+        QVERIFY(image.save(folder.filePath("picture.png")));
+        QVERIFY(fixtureGit(directory, {"add", "."}));
+        QVERIFY(fixtureGit(directory, {"commit", "-m", "Before"}, nullptr, 978307200));
+
+        QVERIFY(write("words.cpp", "int result = first + third; // <b>safe</b>\n"));
+        QVERIFY(write("space.txt", "a    b\n"));
+        QVERIFY(folder.remove("removed.txt"));
+        QVERIFY(folder.rename("rename.txt", "renamed.txt"));
+        QVERIFY(write("added.txt", "new path\n"));
+        QVERIFY(write("binary.dat", QByteArray("\0new", 4)));
+        image.fill(Qt::blue);
+        QVERIFY(image.save(folder.filePath("picture.png")));
+        QVERIFY(write("large.txt", QByteArray(5 * 1024 * 1024, 'x')));
+        QVERIFY(fixtureGit(directory, {"add", "-A"}));
+        QVERIFY(fixtureGit(directory, {"commit", "-m", "After"}, nullptr, 978307201));
+        QByteArray head;
+        QVERIFY(fixtureGit(directory, {"rev-parse", "HEAD"}, &head));
+
+        using namespace gitlane::core;
+        const auto compare = [&](const char *oldPath, const char *newPath, Whitespace mode = Whitespace::Exact) {
+            return readFileDiff(directory.toUtf8().toStdString(), head.toStdString(), oldPath, newPath, mode);
+        };
+        const auto addition = compare("", "added.txt");
+        QVERIFY(addition.state == DiffState::Text && !addition.hunks.empty());
+        QCOMPARE(addition.hunks[0].lines[0].origin, '+');
+        const auto deletion = compare("removed.txt", "");
+        QVERIFY(deletion.state == DiffState::Text && !deletion.hunks.empty());
+        QCOMPARE(deletion.hunks[0].lines[0].origin, '-');
+        const auto rename = compare("rename.txt", "renamed.txt");
+        QVERIFY(rename.state == DiffState::Text && rename.hunks.empty());
+        QCOMPARE(QByteArray::fromStdString(rename.before.id), QByteArray::fromStdString(rename.after.id));
+        const auto binary = compare("binary.dat", "binary.dat");
+        QVERIFY(binary.state == DiffState::Binary);
+        QVERIFY(binary.before.id != binary.after.id);
+        const auto large = compare("", "large.txt");
+        QVERIFY(large.state == DiffState::Large && large.hunks.empty());
+        QCOMPARE(large.after.size, std::size_t(5 * 1024 * 1024));
+        QVERIFY(!compare("space.txt", "space.txt").hunks.empty());
+        QVERIFY(compare("space.txt", "space.txt", Whitespace::IgnoreAmount).hunks.empty());
+        QVERIFY(compare("space.txt", "space.txt", Whitespace::IgnoreAll).hunks.empty());
+
+        gitlane::AppViewModel view;
+        view.initialize({directory}, folder.filePath("missing-git"));
+        QTRY_COMPARE(view.graphModel()->rowCount(), 2);
+        view.selectGraphRow(0);
+        QTRY_VERIFY(!view.detailsPending());
+        const auto indexFor = [&](const QString &path) {
+            const auto *files = view.changedFiles();
+            for (int i = 0; i < files->rowCount(); ++i) {
+                if (files->data(files->index(i, 0), gitlane::ChangedFilesModel::Path).toString() == path)
+                    return i;
+            }
+            return -1;
+        };
+        QVERIFY(indexFor("words.cpp") >= 0);
+        view.openChangedFile(indexFor("words.cpp"));
+        auto *diff = view.diffModel();
+        QCOMPARE(diff->state(), QStringLiteral("loading"));
+        QTRY_COMPARE(diff->state(), QStringLiteral("text"));
+        const auto row = diff->data(diff->index(1, 0), Qt::UserRole + 1).toMap();
+        const auto changed = row.value("right").toString();
+        QVERIFY(changed.contains("background-color"));
+        QVERIFY(changed.contains("&lt;"));
+        QVERIFY(!changed.contains("<b>"));
+
+        view.openChangedFile(indexFor("large.txt"));
+        QCOMPARE(diff->state(), QStringLiteral("loading"));
+        bool eventDelivered = false;
+        QTimer::singleShot(0, &view, [&] { eventDelivered = true; });
+        QTRY_VERIFY(eventDelivered);
+        QTRY_COMPARE(diff->state(), QStringLiteral("large"));
+        QCOMPARE(diff->rowCount(), 0);
+
+        view.openChangedFile(indexFor("picture.png"));
+        QTRY_COMPARE(diff->state(), QStringLiteral("binary"));
+        QVERIFY(diff->before().value("image").toString().startsWith("data:image/png;base64,"));
+        QVERIFY(diff->before().value("image") != diff->after().value("image"));
+
+        view.openChangedFile(indexFor("words.cpp"));
+        view.selectGraphRow(1);
+        QTRY_VERIFY(!view.detailsPending());
+        QVERIFY(diff->path().isEmpty());
     }
 
     void graphLanes_data()

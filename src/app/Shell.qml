@@ -14,6 +14,7 @@ Rectangle {
     property bool sidebarVisible: false
     property var graphModel
     property var changedFiles
+    property var diffModel
     property var commitDetails: ({})
     property string selectedCommit
     property int selectedGraphRow: -1
@@ -28,6 +29,7 @@ Rectangle {
     signal graphOlderRequested()
     signal graphRowRequested(int row)
     signal changedFolderRequested(int row)
+    signal changedFileRequested(int row)
     readonly property alias displayedGraphRows: historyPage.displayedRows
     signal repositoryOpenRequested(string path)
     signal repositoryActivateRequested(int tabId)
@@ -259,6 +261,7 @@ Rectangle {
                 theme: theme
                 graphModel: shell.graphModel || null
                 changedFiles: shell.changedFiles || null
+                diffModel: shell.diffModel || null
                 details: shell.commitDetails
                 selectedCommit: shell.selectedCommit
                 selectedRow: shell.selectedGraphRow
@@ -274,6 +277,7 @@ Rectangle {
                 onShowOlder: shell.graphOlderRequested()
                 onSelectRow: shell.graphRowRequested(row)
                 onToggleFolder: shell.changedFolderRequested(row)
+                onOpenFile: shell.changedFileRequested(row)
             }
 
             Column {

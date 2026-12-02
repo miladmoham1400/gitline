@@ -9,6 +9,7 @@
 namespace gitlane {
 namespace core {
 struct CommitDetails;
+struct ChangedPath;
 struct GraphPage;
 }
 
@@ -34,6 +35,7 @@ public:
 
     void setDetails(std::shared_ptr<const core::CommitDetails> details);
     void toggleFolder(int row);
+    const core::ChangedPath *pathAt(int row) const;
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;

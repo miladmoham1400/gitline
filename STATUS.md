@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-008](docs/tasks.md#gl-008)
+- Next step — Create a task branch from updated main and claim [GL-009](docs/tasks.md#gl-009)
 - Recorded blocker — None
 
 ## Task Status
@@ -22,7 +22,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-005](docs/tasks.md#gl-005) | DONE |
 | [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | DONE |
-| [GL-008](docs/tasks.md#gl-008) | TODO |
+| [GL-008](docs/tasks.md#gl-008) | DONE |
 | [GL-009](docs/tasks.md#gl-009) | TODO |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
@@ -51,10 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-007 / codex/gl-007
-- Completed — Backed paged history with a QAbstractListModel and rendered visible lanes with a scene-graph QQuickItem. Added mouse and keyboard selection, asynchronous commit metadata, and a collapsible tree of changed files. Merge details compare against the first parent. Root details compare against an empty tree.
-- Verified — [CI run 46917593934](https://github.com/miladmoham1400/gitline/actions/runs/46917593934) passed on Linux, Windows, and macOS under Rosetta. UI tests cover mouse and keyboard selection and fewer than 100 instantiated items at both ends of a 2,048-row page. Core tests cover selected metadata, root commits, rename, and file-tree expansion. Local visual checks exercised the OpenGL scene graph and Qt software backend. The Linux AppImage stayed within the size caps and passed clean startup. Tested implementation commit 07df732.
-- Next step — Create the GL-008 branch from updated main. Use the selected commit and per-file current/previous paths to add inline and side-by-side diffs.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-008 / codex/gl-008
+- Completed — Opened per-file commit comparisons from the changed-files tree. Added inline and side-by-side layouts, word highlighting, syntax coloring, and three whitespace modes. Binary and oversized previews show blob IDs and sizes. Supported images are decoded under byte and pixel limits off the UI thread.
+- Verified — [CI run 46958344523](https://github.com/miladmoham1400/gitline/actions/runs/46958344523) passed on Linux, Windows, and macOS under Rosetta at a0d23a1. The follow-up 4823b90 changed only the split QML layout. [Run 46958510599](https://github.com/miladmoham1400/gitline/actions/runs/46958510599) passed on Linux and Windows, with its macOS job awaiting a runner at handoff. A local 580 px render showed both split columns. Tests cover additions, deletions, renames, whitespace, binary images, large-file handling, and stale-result rejection. The final Linux AppImage passed clean startup and both size caps.
+- Next step — Create the GL-009 branch from updated main. Add history search and capture documented performance measurements on the fixed fixture and pinned kernel checkout.
 
 ## Next Handoff Template
 
