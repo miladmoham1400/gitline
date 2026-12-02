@@ -1,0 +1,66 @@
+# وضعیت GitLane
+
+آخرین به‌روزرسانی برنامه‌ریزی: ۲۰۲۶-۱۲-۰۲
+
+- نقطهٔ شروع اعضا: [AGENTS.md](AGENTS.md)
+- تسک فعال: ندارد
+- مسئول نوبت: تعیین نشده
+- شاخهٔ کار: تعیین نشده
+- قدم بعدی: گرفتن نوبت و آغاز [GL-001](docs/tasks.md#gl-001)
+- مانع ثبت‌شده: ندارد
+
+## وضعیت تسک‌ها
+
+TODO شروع‌نشده، IN_PROGRESS در حال انجام، BLOCKED تسک فعال متوقف‌شده با مانع مشخص، DONE تکمیل با شاهد پذیرش. در هر لحظه مجموع IN_PROGRESS و BLOCKED حداکثر یک مورد است.
+
+| تسک | وضعیت |
+| --- | --- |
+| [GL-001](docs/tasks.md#gl-001) | TODO |
+| [GL-002](docs/tasks.md#gl-002) | TODO |
+| [GL-003](docs/tasks.md#gl-003) | TODO |
+| [GL-004](docs/tasks.md#gl-004) | TODO |
+| [GL-005](docs/tasks.md#gl-005) | TODO |
+| [GL-006](docs/tasks.md#gl-006) | TODO |
+| [GL-007](docs/tasks.md#gl-007) | TODO |
+| [GL-008](docs/tasks.md#gl-008) | TODO |
+| [GL-009](docs/tasks.md#gl-009) | TODO |
+| [GL-010](docs/tasks.md#gl-010) | TODO |
+| [GL-011](docs/tasks.md#gl-011) | TODO |
+| [GL-012](docs/tasks.md#gl-012) | TODO |
+| [GL-013](docs/tasks.md#gl-013) | TODO |
+| [GL-014](docs/tasks.md#gl-014) | TODO |
+| [GL-015](docs/tasks.md#gl-015) | TODO |
+| [GL-016](docs/tasks.md#gl-016) | TODO |
+| [GL-017](docs/tasks.md#gl-017) | TODO |
+| [GL-018](docs/tasks.md#gl-018) | TODO |
+| [GL-019](docs/tasks.md#gl-019) | TODO |
+| [GL-020](docs/tasks.md#gl-020) | TODO |
+| [GL-021](docs/tasks.md#gl-021) | TODO |
+| [GL-022](docs/tasks.md#gl-022) | TODO |
+| [GL-023](docs/tasks.md#gl-023) | TODO |
+| [GL-024](docs/tasks.md#gl-024) | TODO |
+| [GL-025](docs/tasks.md#gl-025) | TODO |
+| [GL-026](docs/tasks.md#gl-026) | TODO |
+| [GL-027](docs/tasks.md#gl-027) | TODO |
+| [GL-028](docs/tasks.md#gl-028) | TODO |
+| [GL-029](docs/tasks.md#gl-029) | TODO |
+| [GL-030](docs/tasks.md#gl-030) | TODO |
+| [GL-031](docs/tasks.md#gl-031) | TODO |
+| [GL-032](docs/tasks.md#gl-032) | TODO |
+| [GL-033](docs/tasks.md#gl-033) | TODO |
+
+## آخرین تحویل
+
+- انجام‌شده: سند محصول و برنامهٔ تسک‌ها، فایل ورود و روش تحویل نوبتی آماده شدند.
+- وضعیت محصول: پیاده‌سازی آغاز نشده است.
+- شواهد: فایل‌های برنامه در ریشه و docs. گزارش تست محصول پس از ایجاد نخستین build ثبت می‌شود.
+- ادامه: GL-001 تصمیم‌های باز را در docs/decisions.md پیگیری می‌کند.
+
+## قالب ثبت تحویل بعدی
+
+- تاریخ / مسئول / شناسه / شاخه:
+- تغییرات و فایل‌ها:
+- دستورهای بررسی و نتیجه:
+- commit یا نشانی تغییرات در صورت وجود:
+- کار باقی‌مانده یا مانع:
+- اولین قدم قابل‌اجرا برای نفر بعد:
