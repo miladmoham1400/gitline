@@ -1,12 +1,12 @@
 # GitLane Implementation Tasks
 
-Execute tasks in ID order. [STATUS.md](../STATUS.md) tracks each task's status and owner. If a deferral is approved, update the affected tasks and dependencies in GL-001 to target the appropriate release. [Specification coverage](spec-coverage.md) maps the source sections to tasks and records open scope decisions.
+Execute tasks in document order within each release phase, subject to their prerequisites. Stable task IDs can appear out of numeric order when work is deferred. [STATUS.md](../STATUS.md) tracks each task's status and owner. If a deferral is approved, update the affected tasks and dependencies in GL-001 to target the appropriate release. [Specification coverage](spec-coverage.md) maps the source sections to tasks and records open scope decisions.
 
-On fixed fixtures and reference hardware, the product targets a cold repository open under 500 ms, graph scrolling at 60 fps, status refresh under 100 ms on a 10,000-file repository, first search results under 1 s, RSS under 400 MB, and app startup under 1 s. GL-009 documents the sampling procedure, fixture version, reference machine, and CI thresholds. Compare package sizes against GL-003 by platform, format, and architecture.
+On fixed fixtures and reference hardware, the product targets a cold repository open under 500 ms, graph scrolling at 60 fps, status refresh under 100 ms from execution start through UI update on a 10,000-file repository, excluding the separate 150 ms file-system debounce, first search results under 1 s, RSS under 400 MB, and app startup under 1 s. GL-009 documents the sampling procedure, fixture version, reference machine, and CI thresholds. Compare package sizes against GL-003 by platform, format, and architecture.
 
 ## Requirements across milestones
 
-- Keep the client local-first and usable without an application account. Use service credentials only for user-selected hosting or AI features. Include no telemetry in v1.
+- Keep the client local-first and usable without an application account. In v1.0, use service credentials only for user-selected hosting features. Include no telemetry in v1.
 - Keep Git and network operations off the UI thread, and refresh affected snapshots without reloading the full application state. Verify responsiveness for long or failed operations.
 - Extend generated fixtures and CI coverage as features land. Include history, merges, octopus merges, renames, conflicts, submodules, and large histories. Use real Git integration tests for mutations and compare refs and trees.
 - Preserve the v1 exclusions in the spec. Limit editing to conflict resolution and small edits, issue integration to hosting links, and the product to desktop. Leave team/cloud features, server components, and a plugin marketplace outside v1.
@@ -18,16 +18,16 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Record kickoff decisions**
 
 - Prerequisite — None
-- Scope — Resolve the open decisions in docs/decisions.md and record the scope of each release, including the v1.0 exclusions in the product spec, the review-comment write phase, and any approved deferrals. Record a provisional installed footprint target only if it can be justified, otherwise assign the baseline and cap to GL-003.
-- Acceptance — Resolve all ten open items. Record the selected license, dependency distribution requirements, and any deferred work. Add the approved LICENSE file. If AI or repository health is deferred, update the task order so the deferred work cannot block v1.0.
+- Scope — Document the kickoff decisions in docs/decisions.md and record the scope of each release, including the v1.0 exclusions in the product spec, the review-comment write phase, and any approved deferrals. Record a provisional installed footprint target only if it can be justified, otherwise assign the baseline and cap to GL-003.
+- Acceptance — Record the approved v1.0 AI exclusion and resolve the remaining kickoff items. Record the selected license, dependency distribution requirements, and any deferred work. Add the approved LICENSE file. Verify that GL-027 and GL-028 are post-v1.0 and are not release prerequisites. The v1.0 scope excludes AI model or provider selection, integrations, AI-powered repository health analysis, automated code review, and dependencies, configuration, or infrastructure added solely for future AI. Preserve all non-AI inspection and validation requirements. Keep GL-031 and its non-AI inspection and validation in v1.0. If AI-powered review comments are added after v1.0, generating a comment and publishing it must remain separate operations, and publishing to GitHub or another remote must always require explicit user approval; automatic publication is prohibited.
 
 ### GL-002
 
 **Set up reproducible builds and CI**
 
 - Prerequisite — [GL-001](#gl-001)
-- Scope — Add CMake presets, dependency locking, a Core/ViewModel/QML skeleton, and a GitHub Actions CI matrix. Use C++20 with the approved Qt 6 toolchain and dependency manager. Keep Core free of UI and QML dependencies, route UI access through C++ QObject/ViewModels, and use queued signals for cross-thread communication. Configure QtTest and Qt Quick Test.
-- Acceptance — Build and run smoke tests from a fresh clone on Windows, macOS, and Linux. Document tool versions and installation, run, and test commands in AGENTS.md.
+- Scope — Add qmake project files, pinned dependency versions, a Core/ViewModel/QML skeleton, and a GitHub Actions CI matrix. Use C++17 with the pinned Qt 5.14.2 toolchain and libgit2. Keep Core free of UI and QML dependencies, route UI access through C++ QObject/ViewModels, and use queued signals for cross-thread communication. Configure QtTest and Qt Quick Test.
+- Acceptance — Build and run smoke tests from a fresh clone on Windows x64, macOS arm64, and Linux x86_64. Pin the Qt 5.14.2 SDK and the libgit2 version. Document tool versions and installation, run, and test commands in AGENTS.md.
 
 ### GL-003
 
@@ -35,14 +35,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-002](#gl-002)
 - Scope — Define color, typography, and spacing tokens and UI states. Sketch the graph and staging views and build a test Release package. Use original branding and assets. Review the packaged runtime contents and remove unused modules, plugins, and assets while preserving clean-machine startup.
-- Acceptance — Capture light and dark themes at small and standard window sizes. Record download and installed size in bytes for each format, using consistent architecture and Qt versions for comparisons. Set initial size limits and keep debug symbols outside the packages.
+- Acceptance — Capture light and dark themes at small and standard window sizes. Record download and installed size in bytes for each format, using consistent architecture and Qt versions for comparisons. Set initial per-artifact size limits from the smallest verified build. For Flatpak, track app and runtime sizes separately. Keep debug symbols outside the packages.
 
 ### GL-004
 
 **Implement Git backends and launch the app shell**
 
 - Prerequisite — [GL-003](#gl-003)
-- Scope — Read HEAD with libgit2, implement GitCapabilities, and use asynchronous QProcess with separate arguments and error handling. Stream stdout and stderr, parse progress, and handle cancellation and environment settings. Use non-interactive Git credential behavior with configured credential helpers, including GIT_TERMINAL_PROMPT=0 where applicable. Detect the Git version and capabilities for worktrees, sparse checkout, and LFS. Set up JSON settings in the platform configuration directory and redacted logging. Keep Git work off the UI thread, give each active reader thread its own libgit2 repository handle, and implement or extend the reader for refs, history, trees, blobs, diffs, blame, status, and config in the corresponding feature tasks. Exercise normal Git hooks only through Git.
+- Scope — Read HEAD with libgit2, implement GitCapabilities, and use asynchronous QProcess with separate arguments and error handling. Stream stdout and stderr, parse progress, and handle cancellation and environment settings. Use non-interactive Git credential behavior with configured credential helpers, including GIT_TERMINAL_PROMPT=0 where applicable. Detect system Git on PATH or via an explicit executable setting. Require Git 2.43 or later for Git CLI operations and detect worktree, sparse checkout, and optional Git LFS capabilities. Keep libgit2 browsing available when Git CLI actions are unavailable. Set up JSON settings in the platform configuration directory and redacted logging. Keep Git work off the UI thread, give each active reader thread its own libgit2 repository handle, and implement or extend the reader for refs, history, trees, blobs, diffs, blame, status, and config in the corresponding feature tasks. Exercise normal Git hooks only through Git.
 - Acceptance — Launch the app shell and display HEAD on all three platforms. Cover repositories without commits, Unicode paths, and missing Git.
 
 ## M1 · Repository Browsing
@@ -94,8 +94,12 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Refresh working tree status by scope**
 
 - Prerequisite — [GL-009](#gl-009)
-- Scope — Model index and working tree state. Add a watcher with an approximately 150 ms debounce and resynchronize after external changes. Invalidate only the affected HEAD, ref, index, or worktree state and propagate scoped refresh after Git writes.
-- Acceptance — Route changes to HEAD, the index, files, and linked worktree Git directories to the correct scopes. Measure processing latency and user-visible latency including debounce separately. Resolve the 100 ms target and 150 ms debounce together. If the target applies to end-to-end file-change latency, tune the debounce or event path to meet it. Record the approved interpretation and test it on the fixed 10,000-file fixture.
+- Scope — Model index and working-tree state. Apply a trailing 150 ms debounce to file-system notifications and coalesce bursts by merging affected scopes. Keep Git operations and expensive scans off the UI thread. Refresh only affected HEAD, ref, index, or worktree state, including scoped refresh after Git writes. Discard superseded results so an older refresh cannot overwrite newer repository state.
+- Acceptance — Use an automated clock or scheduler test to verify that an isolated notification waits 150 ms and that notifications less than 150 ms apart reset the interval and trigger one refresh after the final notification. Verify that distinct bursts can each refresh.
+- Acceptance — On the pinned CI reference configuration from GL-009, generate a repository with 10,000 tracked files in nested directories and a mix of clean, staged, and unstaged state. Exercise single-file edits, rapid edits across directories, index-only changes, HEAD or ref changes, a Git write completion, and file or Git-directory changes in a linked worktree. Record the fixture, machine, cache conditions, and timings per scenario.
+- Acceptance — For each representative scenario, measure elapsed time from refresh start after debounce through application of the updated model state on the UI thread. Each measured refresh must complete in less than 100 ms. Report notification debounce and execution latency separately, and exclude the 150 ms debounce interval from the 100 ms execution budget. Measure responsiveness with a UI heartbeat or input probe during refresh, and use a controllably blocked worker in an automated test to confirm UI processing continues while scanning is in progress.
+- Acceptance — Assert one refresh for a settled event burst, correct scope routing, eventual display of the latest repository state, and no UI update from a superseded result. Force an older job to finish after a newer one in an automated race test.
+
 
 ### GL-011
 
@@ -152,7 +156,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Package and release v0.1**
 
 - Prerequisite — [GL-016](#gl-016)
-- Scope — Build packages for the platforms selected in GL-001, smoke-test installation and repository opening, and publish v0.1.
+- Scope — Build Linux x86_64 AppImage and Windows x64 NSIS and portable ZIP packages, smoke-test installation and repository opening, and publish v0.1.
 - Acceptance — Install and launch the packages on clean systems. Document Git requirements, download and installed sizes, undo limits, and release changes. Record the tag and release artifacts.
 
 ## M4 · History and Conflicts
@@ -212,7 +216,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Package and release v0.5**
 
 - Prerequisite — [GL-023](#gl-023)
-- Scope — Test everyday workflows, build release packages, repeat measurements, and publish v0.5.
+- Scope — Test everyday workflows, build the same platform and package matrix as v0.1, repeat measurements, and publish v0.5.
 - Acceptance — Record smoke test results and package size changes from v0.1. Make the release and known issues available.
 
 ## M6 · GitHub and GitLab
@@ -231,25 +235,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-025](#gl-025)
 - Scope — Support hosted and self-hosted GitLab, merge requests and status, issue linking, provider-driven cloning, and read-only review comments. Build the shared attention list across supported providers.
-- Acceptance — Test a self-hosted endpoint and TLS errors. List, create, and view merge requests in the app. Schedule writing review comments separately according to the product decision.
-
-## M7 · Optional AI
-
-### GL-027
-
-**Set up model connectivity and privacy controls**
-
-- Prerequisite — [GL-026](#gl-026)
-- Scope — Add an OpenAI-compatible client with Ollama as the preferred option. Keep AI disabled by default and add a per-repository Never Send setting. Support configurable compatible endpoints for local runtimes and gateways. Run requests asynchronously and keep any API credentials in the OS keychain.
-- Acceptance — Verify that no request occurs before explicit user action, that the preview matches the transmitted payload, and that Never Send blocks the request.
-
-### GL-028
-
-**Implement AI workflows**
-
-- Prerequisite — [GL-027](#gl-027)
-- Scope — Generate commit messages from staged diffs, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
-- Acceptance — Test with a local model while offline. Apply suggestions in the UI only after user acceptance. Cover errors, cancellation, and large payloads.
+- Acceptance — Test a self-hosted endpoint and TLS errors. List, create, and view merge requests in the app. Keep review comments read-only in v1.0. Schedule writing review comments as a separate task after v1.1.
 
 ## M8 · Additional Capabilities
 
@@ -257,7 +243,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 **Preview rebase conflicts and show the recovery timeline**
 
-- Prerequisite — [GL-028](#gl-028)
+- Prerequisite — [GL-026](#gl-026)
 - Scope — Generate previews in a temporary environment and clean it up. Show the reflog and undo actions in a timeline.
 - Acceptance — Predict conflicts in the fixture. Verify that previewing preserves the user's refs, index, and working tree and that the timeline reports recovery availability accurately.
 
@@ -292,9 +278,25 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 **Build and publish v1.0**
 
 - Prerequisite — [GL-032](#gl-032)
-- Scope — Produce the Windows installer and portable package, signed and notarized macOS DMG, and Linux AppImage and Flatpak according to the agreed matrix. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
+- Scope — Produce a Windows x64 NSIS installer and portable ZIP, signed and notarized macOS arm64 DMG, and Linux x86_64 AppImage and Flatpak. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
 - Acceptance — Smoke-test the actual packages on clean machines, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
 
 ## After v1.0
 
-The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic or syntax-aware diff, and Vim navigation. Revisit opt-in crash reporting after v1.0. Review-comment writing is a later phase after read support, with its target release to be set in GL-001. Linux deb and rpm packages follow the initial Linux formats. Before starting a feature, create a numbered task with acceptance criteria and dependencies.
+### GL-027
+
+**Set up model connectivity and privacy controls**
+
+- Prerequisite — [GL-033](#gl-033)
+- Scope — In a post-v1.0 release, evaluate and select a compatible model and integration, then implement the approved client. Preserve support for a local model. Keep AI disabled by default and add a per-repository Never Send setting. Support configurable compatible endpoints for local runtimes and gateways. Run requests asynchronously and keep any API credentials in the OS keychain.
+- Acceptance — Verify that no request occurs before explicit user action, that the preview matches the transmitted payload, and that Never Send blocks the request.
+
+### GL-028
+
+**Implement AI workflows**
+
+- Prerequisite — [GL-027](#gl-027)
+- Scope — Generate commit messages from staged diffs, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
+- Acceptance — Test with a local model while offline. Apply suggestions in the UI only after user acceptance. Cover errors, cancellation, and large payloads. If a later task introduces AI-powered review comments, generation and publication must be separate operations. Test that publication to GitHub or any other remote requires explicit user approval for the comment and that generation, retries, or background processing cannot publish it automatically.
+
+The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic or syntax-aware diff, and Vim navigation. Revisit opt-in crash reporting after v1.0. Review-comment writing follows v1.1 and requires its own implementation task. Linux deb and rpm packages follow the initial Linux formats. Before starting a feature, create a numbered task with acceptance criteria and dependencies.

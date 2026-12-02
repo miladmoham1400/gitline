@@ -38,9 +38,9 @@ A free, open-source, cross-platform desktop Git client with a fast visual commit
 
 | Concern | Choice | Reason |
 | --- | --- | --- |
-| Language | C++20 | Performance, your existing expertise |
-| UI | Qt 6 + QML (Qt Quick) | GPU-rendered, native feel, one codebase for Win/macOS/Linux |
-| Build | CMake + vcpkg (or Conan) | Standard, reproducible deps |
+| Language | C++17 | Performance, your existing expertise |
+| UI | Qt 5.14.2 + QML (Qt Quick) | GPU-rendered, native feel, one codebase for Win/macOS/Linux |
+| Build | qmake | Standard, reproducible deps |
 | Git reads | libgit2 | Fast in-process history, diff, status, refs |
 | Git writes | system `git` CLI via `QProcess` | Hooks, config, credential helpers, LFS, rebase, worktrees all behave exactly like the terminal |
 | Secrets | QtKeychain | OS keychain for tokens |
@@ -215,7 +215,7 @@ Estimates assume roughly part-time solo work (10–15 h/week). Scale accordingly
 
 ### M0: Foundation (1–2 weeks)
 
-- Repo, CMake/vcpkg setup, CI matrix, license, name decision.
+- Repo, qmake setup, CI matrix, license, name decision.
 - Qt/QML app shell, theme, logging, settings skeleton.
 - libgit2 + `git` CLI wrappers with a smoke test.
 - **Exit:** app opens on all three OSes and prints HEAD of a repo.

@@ -1,23 +1,29 @@
 # Product and Technical Decisions
 
-## Open Items for GL-001
-
-| Topic | Draft starting point | What to record |
-| --- | --- | --- |
-| Name and branding | GitLane is a working name. The current directory is named gitline. | Product name, package identifier, and original visual identity |
-| License | MIT or GPLv3 | Selected license, distribution requirements for packaged components, and a LICENSE file after the decision |
-| User interface | Qt 6 and QML, with Qt Widgets as an option | Choice and its implications for the graph, design, and packaging |
-| Git backend | libgit2 for reads and the Git CLI for writes | Choice and updates to affected tasks if the backend changes |
-| Dependencies | CMake with vcpkg or Conan | Dependency manager, version locking policy, and CI setup |
-| Operating systems | CI on all three platforms. The v0.1 release scope is open. | Operating systems, architectures, and package formats for each release |
-| AI | Include in v1.0 or defer to v1.1 | Target release |
-| Repository health | Listed in M8 and identified elsewhere as a post-v1.0 candidate | Target release |
-| Package size budget | The spec has no numerical size target. | Measurement procedure in GL-003 and per-artifact limits based on the first build |
-| Git installation | The spec uses system Git for write operations. | Minimum supported Git version, dependency policy, and how the released app detects Git |
-
 ## Planning Decisions
 
 - Record turns and handoffs in Git. Use STATUS.md for task status and docs/tasks.md for scope and acceptance criteria.
 - Schedule the write queue and minimum recovery infrastructure in M2. Continue with the full undo experience and advanced operations in M4.
 - Begin packaging and measuring size in M0. Test actual release artifacts before v0.1.
 - Record future changes below with the date, task ID, rationale, and impact on subsequent work.
+
+## GL-001 Kickoff Decisions
+
+1. **Name and branding.** Use GitLane and the application ID `io.github.miladmoham1400.gitlane`. Keep the existing repository URL. Design an original icon and visual identity in GL-003. Complete a name availability review before public distribution.
+2. **License.** Use MIT for project-authored code. Plan for dynamically linked LGPL-available Qt modules and record the exact license, notices, corresponding-source provision and applicable relinking or replacement requirements of the components we distribute. Keep the libgit2 license and linking exception with its notices. This favors permissive reuse and gives packaging explicit deliverables.
+3. **UI.** Use C++17 with Qt 5.14.2 Quick/QML, a virtualized commit list, and a custom scene-graph item for graph lanes. This gives one UI codebase and supports polished styling and retained rendering. Ship only required Qt modules and QML imports. Avoid Qt 6-only APIs.
+4. **Git backend.** Use libgit2 for reads and the system Git CLI through asynchronous QProcess for writes. Repository walks can avoid repeated process startup, while writes preserve Git's behavior for hooks and credentials. Cover the two backends with integration fixtures.
+5. **Dependencies.** Use qmake project files with a pinned Qt 5.14.2 SDK. Pin the libgit2 version, using the same versions in local builds and CI. This avoids compiling Qt as part of routine dependency setup.
+6. **Platforms and releases.** Build and smoke-test Linux x86_64, Windows x64, and macOS arm64 in CI from M0. Publish the M3 basic workflow and M5 local workflow as Linux x86_64 AppImage and Windows x64 NSIS installer and portable ZIP. For v1.0, add Linux Flatpak and a signed, notarized macOS arm64 DMG. This concentrates early packaging work and keeps Intel Mac outside the initial support matrix.
+7. **AI scope.** v1.0 excludes AI. Existing AI concepts remain in the post-v1.0 backlog without a committed model, provider, or integration. The [task plan](tasks.md#gl-001) records the release exclusions, and [GL-028](tasks.md#gl-028) records the explicit approval requirement for any future publication of AI-generated review comments.
+8. **Repository health.** Keep non-AI repository health in v1.0 under GL-031, with its existing inspection and validation requirements. Keep rebase preview, the recovery timeline, and split-commit and autosquash in v1.0.
+9. **Package sizes.** Assign GL-003 to measure compressed download bytes and installed bytes on clean machines, by format and architecture. For Flatpak, report runtime and app sizes separately. Set numerical caps from the smallest verified Release build after trimming unused runtime components. Remeasure with the same method for each release.
+10. **Git installation.** Require system Git 2.43 or later for Git CLI operations as an initial support floor. Discover Git on PATH or via an explicit executable setting and validate its version and features. Allow supported libgit2 reads if Git is missing or old, and show how to enable disabled Git CLI actions. Support Git LFS as an optional separately detected tool. This keeps Git and LFS out of application packages.
+
+**Toolchain revision (2026-12-02, GL-002).** Replaced Qt 6, CMake, and C++20 with Qt 5.14.2, qmake, and C++17. Pin the Qt 5.14.2 SDK and libgit2, and keep the same versions in local builds and CI.
+
+**Related release choice.** Ship read-only review comments in v1.0. Schedule writing review comments after v1.1 as a separately scoped task with permissions and error handling. Retain the documented v1.0 exclusions.
+
+## GL-010 Refresh Decision
+
+- **GL-010 status refresh.** File-system notifications use a separate 150 ms debounce. The refresh operation, including the UI update, must finish in under 100 ms under the test conditions defined in [GL-010](tasks.md#gl-010).

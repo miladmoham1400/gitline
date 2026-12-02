@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Take ownership of [GL-001](docs/tasks.md#gl-001) and begin the kickoff decisions
+- Next step — Take the next turn and claim [GL-002](docs/tasks.md#gl-002)
 - Recorded blocker — None
 
 ## Task Status
@@ -15,7 +15,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 | Task | Status |
 | --- | --- |
-| [GL-001](docs/tasks.md#gl-001) | TODO |
+| [GL-001](docs/tasks.md#gl-001) | DONE |
 | [GL-002](docs/tasks.md#gl-002) | TODO |
 | [GL-003](docs/tasks.md#gl-003) | TODO |
 | [GL-004](docs/tasks.md#gl-004) | TODO |
@@ -51,10 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Completed — Prepared the product reference, task plan, contributor entry point, and turn-based handoff process.
-- Product status — Implementation awaits kickoff.
-- Evidence — Planning files are in the repository root and docs directory. Record product test results after the first build.
-- Next step — Resolve the open choices in docs/decisions.md as part of GL-001.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-001 / codex/gl-001
+- Completed — Recorded the ten kickoff decisions, added the MIT LICENSE, and updated the release, dependency, packaging, and validation tasks. v1.0 excludes AI and retains non-AI repository inspection.
+- Verification — Checked all 33 task IDs and prerequisite order, the ten decision entries, the presence of the MIT license, and task and coverage links.
+- Next step — Claim GL-002. Use the kickoff decisions to set up qmake project files, pin Qt 5.14.2 and libgit2, and configure the three-platform CI matrix.
 
 ## Next Handoff Template
 
