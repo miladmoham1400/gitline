@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-007](docs/tasks.md#gl-007)
-- Current owner — Milad
-- Working branch — codex/gl-007
-- Next step — Implement and verify the virtualized graph and commit details
+- Active task — None
+- Current owner — Unassigned
+- Working branch — Unassigned
+- Next step — Create a task branch from updated main and claim [GL-008](docs/tasks.md#gl-008)
 - Recorded blocker — None
 
 ## Task Status
@@ -21,7 +21,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-004](docs/tasks.md#gl-004) | DONE |
 | [GL-005](docs/tasks.md#gl-005) | DONE |
 | [GL-006](docs/tasks.md#gl-006) | DONE |
-| [GL-007](docs/tasks.md#gl-007) | IN_PROGRESS |
+| [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | TODO |
 | [GL-009](docs/tasks.md#gl-009) | TODO |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
@@ -51,10 +51,10 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-006 / codex/gl-006
-- Completed — Added an ordered graph cursor and immutable graph pages per repository. The provisional history view draws commit lanes and shows HEAD, branch, remote, tag, and stash decorations. It publishes the first 2,048 rows and prefetches one older page for the active tab. libgit2 prepares topological order on the repository worker before emitting the first row.
-- Verified — [CI run 46911113218](https://github.com/miladmoham1400/gitline/actions/runs/46911113218) passed on Linux, Windows, and macOS under Rosetta. The golden linear, merge, and octopus fixtures matched in 1-, 2-, and 2,048-row chunks. A 2,305-commit shell fixture displayed 2,048 rows initially, and a shallow clone stopped at its boundary. Local checks also exercised Older and Newer between the 2,048-row and 257-row windows. The Linux AppImage stayed within the size caps and passed clean startup. Tested implementation commit 50b4612.
-- Next step — Create the GL-007 branch from updated main. Reuse the cached graph pages and lane vectors for the QAbstractListModel and custom QQuickItem renderer, then connect commit details. GL-009 owns the large-repository performance gate.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-007 / codex/gl-007
+- Completed — Backed paged history with a QAbstractListModel and rendered visible lanes with a scene-graph QQuickItem. Added mouse and keyboard selection, asynchronous commit metadata, and a collapsible tree of changed files. Merge details compare against the first parent. Root details compare against an empty tree.
+- Verified — [CI run 46917593934](https://github.com/miladmoham1400/gitline/actions/runs/46917593934) passed on Linux, Windows, and macOS under Rosetta. UI tests cover mouse and keyboard selection and fewer than 100 instantiated items at both ends of a 2,048-row page. Core tests cover selected metadata, root commits, rename, and file-tree expansion. Local visual checks exercised the OpenGL scene graph and Qt software backend. The Linux AppImage stayed within the size caps and passed clean startup. Tested implementation commit 07df732.
+- Next step — Create the GL-008 branch from updated main. Use the selected commit and per-file current/previous paths to add inline and side-by-side diffs.
 
 ## Next Handoff Template
 
