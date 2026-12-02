@@ -13,6 +13,13 @@ Rectangle {
     property int activeRepository: 0
     property bool sidebarVisible: false
     property var graphModel
+    property var searchModel
+    property bool searchActive: false
+    property bool searchPending: false
+    property string searchError
+    signal searchRequested(int field, string text)
+    signal clearSearchRequested()
+    function benchmarkScroll(offset) { historyPage.benchmarkScroll(offset) }
     property var changedFiles
     property var diffModel
     property var commitDetails: ({})
@@ -257,9 +264,15 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
                 visible: !shell.designPreview && shell.viewState !== "ready"
-                    && (historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
+                    && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
                 graphModel: shell.graphModel || null
+                searchModel: shell.searchModel || null
+                searchActive: shell.searchActive
+                searchPending: shell.searchPending
+                searchError: shell.searchError
+                onSearchRequested: shell.searchRequested(field, text)
+                onClearSearchRequested: shell.clearSearchRequested()
                 changedFiles: shell.changedFiles || null
                 diffModel: shell.diffModel || null
                 details: shell.commitDetails

@@ -345,6 +345,41 @@ private slots:
         QCOMPARE(view.commitDetails().value("message").toString(), QStringLiteral("Root fixture"));
         QVERIFY(view.commitDetails().value("parents").toStringList().isEmpty());
         QCOMPARE(view.commitDetails().value("fileCount").toInt(), 3);
+
+        auto *search = view.searchModel();
+        const auto searchId = [&] { return search->data(search->index(0, 0), gitlane::GraphListModel::CommitId).toString(); };
+        view.searchHistory(0, "FULL MESSAGE");
+        QTRY_VERIFY(!view.searchPending());
+        QCOMPARE(search->rowCount(), 1);
+        const auto updated = searchId();
+        auto parents = search->data(search->index(0, 0), gitlane::GraphListModel::Ancestry).toStringList();
+        QCOMPARE(parents.size(), 1);
+        view.selectGraphRow(0);
+        QTRY_VERIFY(!view.detailsPending());
+        QCOMPARE(view.commitDetails().value("id").toString(), updated);
+
+        view.searchHistory(1, "FIXTURE@EXAMPLE.INVALID");
+        QTRY_VERIFY(!view.searchPending());
+        QCOMPARE(search->rowCount(), 2);
+        view.searchHistory(2, parents.first());
+        QTRY_VERIFY(!view.searchPending());
+        QCOMPARE(search->rowCount(), 1);
+        QCOMPARE(searchId(), parents.first());
+        view.searchHistory(3, "docs");
+        QTRY_VERIFY(!view.searchPending());
+        QCOMPARE(search->rowCount(), 1);
+        QCOMPARE(searchId(), updated);
+        view.searchHistory(4, "2001-01-01..2001-01-02");
+        QTRY_VERIFY(!view.searchPending());
+        QCOMPARE(search->rowCount(), 2);
+        view.searchHistory(4, "2001-01-01..invalid");
+        QVERIFY(!view.searchError().isEmpty());
+        view.searchHistory(0, "root");
+        view.clearSearch();
+        QCoreApplication::processEvents();
+        QVERIFY(!view.searchActive());
+        QCOMPARE(search->rowCount(), 0);
+        QCOMPARE(view.graphModel()->rowCount(), 2);
     }
 
     void comparesFilesAndBoundsPreviews()

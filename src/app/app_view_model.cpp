@@ -9,6 +9,7 @@
 #include "repo_settings.h"
 
 #include <QDateTime>
+#include <QTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
@@ -41,6 +42,7 @@ class RepositoryWorker : public QObject
 {
 public:
     std::unordered_map<int, std::unique_ptr<core::GraphWalk>> walks;
+    std::unique_ptr<core::GraphWalk> search;
 };
 
 AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker), diff_(worker_)
@@ -111,6 +113,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    clearSearch();
     diff_.clear();
     emit tabsChanged();
     emit startupChanged();
@@ -156,6 +159,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    clearSearch();
     diff_.clear();
     emit startupChanged();
     refreshGraphModel();
@@ -181,6 +185,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        clearSearch();
         diff_.clear();
         refreshGraphModel();
         refreshCommitDetails();
@@ -474,7 +479,7 @@ void AppViewModel::refreshCommitDetails()
 
 int AppViewModel::selectedGraphRow() const
 {
-    return graphModel_.indexForCommit(selectedCommit());
+    return (searchActive_ ? searchModel_ : graphModel_).indexForCommit(selectedCommit());
 }
 
 QString AppViewModel::selectedCommit() const
@@ -531,13 +536,12 @@ void AppViewModel::openChangedFile(int row)
 
 void AppViewModel::selectGraphRow(int row)
 {
-    const auto *page = activeGraphPage();
-    if (!page || row < 0 || static_cast<std::size_t>(row) >= page->rows.size())
+    const auto id = (searchActive_ ? searchModel_ : graphModel_).commitAt(row);
+    if (id.isEmpty())
         return;
 
     auto session = findSession(sessions_, activeId_);
-    const auto commit = page->rows[static_cast<std::size_t>(row)].id;
-    const auto id = QString::fromLatin1(commit.c_str());
+    const auto commit = id.toLatin1().toStdString();
     if (session->selectedCommit == id)
         return;
 
@@ -566,6 +570,104 @@ void AppViewModel::selectGraphRow(int row)
 
     emit selectionChanged();
     refreshCommitDetails();
+}
+
+
+void AppViewModel::clearSearch()
+{
+    if (!searchActive_)
+        return;
+
+    const auto generation = ++searchGeneration_;
+    QMetaObject::invokeMethod(worker_, [this, generation] {
+        if (searchGeneration_.load() == generation)
+            worker_->search.reset();
+    }, Qt::QueuedConnection);
+    searchActive_ = false;
+    searchPending_ = false;
+    searchError_.clear();
+    searchModel_.resetResults();
+    emit searchChanged();
+    emit selectionChanged();
+}
+
+void AppViewModel::searchHistory(int field, const QString &text)
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot || field < 0 || field > 4)
+        return;
+
+    const auto term = text.trimmed();
+    if (term.isEmpty()) {
+        clearSearch();
+        return;
+    }
+
+    const auto snapshot = session->snapshot;
+    const auto generation = ++searchGeneration_;
+    searchActive_ = true;
+    searchPending_ = false;
+    searchError_.clear();
+    searchModel_.resetResults();
+    core::SearchQuery query{static_cast<core::SearchField>(field), term.toUtf8().toStdString()};
+    if (query.field == core::SearchField::Path)
+        query.text = QDir::cleanPath(QDir::fromNativeSeparators(term)).toUtf8().toStdString();
+    if (query.field == core::SearchField::Date) {
+        const auto parts = term.split(QStringLiteral(".."));
+        const auto start = QDate::fromString(parts.first(), Qt::ISODate);
+        const auto end = QDate::fromString(parts.last(), Qt::ISODate);
+        if (parts.size() > 2 || !start.isValid() || !end.isValid() || start > end) {
+            searchError_ = tr("Enter YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD.");
+        } else {
+            query.start = QDateTime(start, QTime(0, 0), Qt::UTC).toSecsSinceEpoch();
+            query.end = QDateTime(end.addDays(1), QTime(0, 0), Qt::UTC).toSecsSinceEpoch();
+        }
+    }
+
+    searchPending_ = searchError_.isEmpty();
+    QMetaObject::invokeMethod(worker_, [this, snapshot, query, generation, valid = searchPending_] {
+        if (searchGeneration_.load() != generation || QThread::currentThread()->isInterruptionRequested())
+            return;
+        worker_->search.reset();
+        if (valid) {
+            worker_->search = std::make_unique<core::GraphWalk>(*snapshot, query);
+            scanSearch(generation);
+        }
+    }, Qt::QueuedConnection);
+    emit searchChanged();
+    emit selectionChanged();
+}
+
+void AppViewModel::scanSearch(unsigned int generation)
+{
+    if (searchGeneration_.load() != generation || QThread::currentThread()->isInterruptionRequested())
+        return;
+
+    const auto page = worker_->search->nextPage(96, 512);
+    if (page->complete || page->failed)
+        worker_->search.reset();
+
+    if (page->rows.empty() && !page->complete && !page->failed) {
+        QTimer::singleShot(0, worker_, [this, generation] { scanSearch(generation); });
+        return;
+    }
+
+    QMetaObject::invokeMethod(this, [this, page, generation] {
+        if (searchGeneration_.load() != generation)
+            return;
+        searchModel_.appendResults(page);
+        searchPending_ = !page->complete && !page->failed;
+        if (page->failed)
+            searchError_ = tr("Some history could not be searched.");
+        emit searchChanged();
+        const auto selected = selectedCommit().toLatin1().toStdString();
+        if (!selected.empty() && std::any_of(page->rows.begin(), page->rows.end(), [&](const core::GraphRow &row) {
+                return row.id == selected;
+            }))
+            emit selectionChanged();
+        if (searchPending_)
+            QMetaObject::invokeMethod(worker_, [this, generation] { scanSearch(generation); }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 } // namespace gitlane

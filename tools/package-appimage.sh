@@ -53,7 +53,7 @@ done
 # Development binaries carry a qmake SDK runpath. AppRun uses relocated libraries.
 patchelf --remove-rpath "$staging/usr/bin/gitlane"
 strip --strip-unneeded "$staging/usr/bin/gitlane"
-find "$staging/usr" -type f -name '*.so*' -exec strip --strip-debug {} +
+find "$staging/usr" -type f -name '*.so*' -exec strip --strip-unneeded {} +
 
 fetch() {
     local url=$1 path=$2 digest=$3

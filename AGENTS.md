@@ -1,4 +1,5 @@
 # Getting Started with GitLane
+[History benchmark instructions](docs/history-benchmark.md) document the reference environment and how to reproduce GL-009 measurements.
 
 Start here when taking a turn, whether you are a contributor or an AI assistant. The [project status](STATUS.md) shows the current owner, latest handoff, and next step. The [task plan](docs/tasks.md) defines the scope and acceptance criteria for each task. The [product spec](docs/product-spec.md) is the reference draft. Its proposals and open choices are tracked in the [decision log](docs/decisions.md).
 

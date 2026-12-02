@@ -98,6 +98,22 @@ jobs:
           bin\gitlane.exe --smoke || exit /b 1
           python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
 
+      - name: Measure fixed history fixture
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xauth
+          xvfb-run -a -s '-screen 0 1280x800x24' env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+            python tools/benchmark-history.py build/bin/gitlane --runs 1 --output build/history-benchmark.json
+          cat build/history-benchmark.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store history benchmark
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitlane-history-benchmark
+          path: build/history-benchmark.json
+          if-no-files-found: error
+
       - name: Build Linux test AppImage
         if: runner.os == 'Linux'
         run: |
