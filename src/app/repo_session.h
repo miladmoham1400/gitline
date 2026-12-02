@@ -14,6 +14,8 @@ struct RepoSession
     bool sidebarVisible = true;
     QString settingsKey;
     std::shared_ptr<const core::RepositorySnapshot> snapshot;
+    std::size_t graphPageIndex = 0;
+    bool graphPending = false;
 };
 
 } // namespace gitlane

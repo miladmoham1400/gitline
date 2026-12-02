@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-02.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — Unassigned
-- Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-006](docs/tasks.md#gl-006)
+- Active task — [GL-006](docs/tasks.md#gl-006)
+- Current owner — Milad
+- Working branch — codex/gl-006
+- Next step — Implement topological graph windows and verify lane continuity
 - Recorded blocker — None
 
 ## Task Status
@@ -20,7 +20,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-003](docs/tasks.md#gl-003) | DONE |
 | [GL-004](docs/tasks.md#gl-004) | DONE |
 | [GL-005](docs/tasks.md#gl-005) | DONE |
-| [GL-006](docs/tasks.md#gl-006) | TODO |
+| [GL-006](docs/tasks.md#gl-006) | IN_PROGRESS |
 | [GL-007](docs/tasks.md#gl-007) | TODO |
 | [GL-008](docs/tasks.md#gl-008) | TODO |
 | [GL-009](docs/tasks.md#gl-009) | TODO |

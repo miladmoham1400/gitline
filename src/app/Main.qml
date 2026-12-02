@@ -9,6 +9,7 @@ Window {
     title: qsTr("GitLane")
 
     readonly property alias backendVersion: shell.backendVersion
+    readonly property alias displayedGraphRows: shell.displayedGraphRows
     readonly property alias displayedHead: shell.displayedHead
     readonly property alias gitUnavailableShown: shell.gitUnavailableShown
     property alias designPreview: shell.designPreview
@@ -29,6 +30,15 @@ Window {
         sidebarRows: appViewModel.sidebarRows
         activeRepository: appViewModel.activeRepository
         sidebarVisible: appViewModel.sidebarVisible
+        graphRows: appViewModel.graphRows
+        graphLaneCount: appViewModel.graphLaneCount
+        graphFirstRow: appViewModel.graphFirstRow
+        graphCanGoNewer: appViewModel.graphCanGoNewer
+        graphCanGoOlder: appViewModel.graphCanGoOlder
+        graphPending: appViewModel.graphPending
+        graphFailed: appViewModel.graphFailed
+        onGraphNewerRequested: appViewModel.showNewerGraphPage()
+        onGraphOlderRequested: appViewModel.showOlderGraphPage()
         onRepositoryOpenRequested: appViewModel.openRepository(path)
         onRepositoryActivateRequested: appViewModel.activateRepository(tabId)
         onRepositoryCloseRequested: appViewModel.closeRepository(tabId)

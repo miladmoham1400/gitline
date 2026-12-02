@@ -12,12 +12,22 @@ Rectangle {
     property var sidebarRows: []
     property int activeRepository: 0
     property bool sidebarVisible: false
+    property var graphRows: []
+    property int graphLaneCount: 0
+    property int graphFirstRow: 0
+    property bool graphCanGoNewer: false
+    property bool graphCanGoOlder: false
+    property bool graphPending: false
+    property bool graphFailed: false
+    signal graphNewerRequested()
+    signal graphOlderRequested()
+    readonly property alias displayedGraphRows: historyPage.displayedRows
     signal repositoryOpenRequested(string path)
     signal repositoryActivateRequested(int tabId)
     signal repositoryCloseRequested(int tabId)
     signal sidebarToggleRequested()
     property bool gitUnavailable: false
-    readonly property alias displayedHead: headLabel.text
+    readonly property string displayedHead: historyPage.visible ? historyPage.headSummary : headLabel.text
     readonly property alias gitUnavailableShown: gitNotice.visible
     property bool designPreview: false
     property bool light: false
@@ -233,8 +243,28 @@ Rectangle {
                 rows: shell.sidebarRows
             }
 
+            HistoryPage {
+                id: historyPage
+                anchors.fill: parent
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.viewState !== "ready"
+                    && (shell.graphRows.length > 0 || shell.graphPending || shell.graphFailed)
+                theme: theme
+                rows: shell.graphRows
+                headSummary: shell.headSummary
+                laneCount: shell.graphLaneCount
+                firstRow: shell.graphFirstRow
+                newer: shell.graphCanGoNewer
+                older: shell.graphCanGoOlder
+                pending: shell.graphPending
+                failed: shell.graphFailed
+                onShowNewer: shell.graphNewerRequested()
+                onShowOlder: shell.graphOlderRequested()
+            }
+
             Column {
                 anchors.centerIn: parent
+                visible: !historyPage.visible
                 anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
                 width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap
@@ -298,17 +328,6 @@ Rectangle {
                     font.family: theme.mono
                     font.pixelSize: theme.body
                 }
-
-                Text {
-                    id: gitNotice
-                    visible: shell.gitUnavailable
-                    width: parent.width
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap
-                    text: qsTr("Git 2.43 or later is required for Git commands. Repository reading remains available.")
-                    color: theme.muted
-                    font.pixelSize: theme.small
-                }
             }
         }
 
@@ -324,6 +343,15 @@ Rectangle {
                 anchors.leftMargin: theme.gutter
                 anchors.verticalCenter: parent.verticalCenter
                 text: shell.designPreview ? qsTr("Sample repository") : qsTr("Local workspace")
+                color: theme.muted
+                font.pixelSize: theme.small
+            }
+
+            Text {
+                id: gitNotice
+                anchors.centerIn: parent
+                visible: shell.gitUnavailable
+                text: qsTr("Git 2.43 or later required for Git commands")
                 color: theme.muted
                 font.pixelSize: theme.small
             }

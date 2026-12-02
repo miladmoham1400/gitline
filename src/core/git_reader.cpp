@@ -1,32 +1,15 @@
 #include "git_reader.h"
 
-#include <git2.h>
+#include "git_reader_private.h"
 
 #include <algorithm>
-#include <array>
 #include <string_view>
 #include <utility>
 
 namespace gitlane::core {
 namespace {
 
-class Libgit2Session
-{
-public:
-    Libgit2Session() : initialized(git_libgit2_init() >= 0) {}
-    ~Libgit2Session() { if (initialized) git_libgit2_shutdown(); }
-
-    const bool initialized;
-};
-
-std::string oidText(const git_oid *oid)
-{
-    if (!oid)
-        return {};
-    std::array<char, GIT_OID_MAX_HEXSIZE + 1> hex{};
-    git_oid_tostr(hex.data(), hex.size(), oid);
-    return hex.data();
-}
+using detail::oidText;
 
 RepositoryHead readHead(git_repository *repository)
 {
@@ -84,7 +67,17 @@ bool readRefs(git_repository *repository, std::vector<RepositoryRef> &refs)
         else
             continue;
 
-        refs.push_back({kind, git_reference_shorthand(ref.get()), oidText(git_reference_target(ref.get()))});
+        std::string targetId;
+        if (kind == RefKind::Tag) {
+            git_object *rawTarget = nullptr;
+            if (git_reference_peel(&rawTarget, ref.get(), GIT_OBJECT_COMMIT) == 0) {
+                const std::unique_ptr<git_object, decltype(&git_object_free)> target(rawTarget, git_object_free);
+                targetId = oidText(git_object_id(target.get()));
+            }
+        } else {
+            targetId = oidText(git_reference_target(ref.get()));
+        }
+        refs.push_back({kind, git_reference_shorthand(ref.get()), std::move(targetId)});
     }
     if (result != GIT_ITEROVER)
         return false;
@@ -126,7 +119,7 @@ RepositoryOperation operation(git_repository *repository)
 
 std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8Path)
 {
-    Libgit2Session session;
+    detail::Libgit2Session session;
     if (!session.initialized)
         return {};
 

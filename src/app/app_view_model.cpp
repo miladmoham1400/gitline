@@ -1,5 +1,6 @@
 #include "app_view_model.h"
 
+#include "commit_graph.h"
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_settings.h"
@@ -12,6 +13,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <unordered_map>
 #include <utility>
 
 namespace gitlane {
@@ -33,7 +35,13 @@ QString pathFromSnapshot(const RepoSession &session)
 
 } // namespace
 
-AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new QObject)
+class RepositoryWorker : public QObject
+{
+public:
+    std::unordered_map<int, std::unique_ptr<core::GraphWalk>> walks;
+};
+
+AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker)
 {
     worker_->moveToThread(&workerThread_);
     connect(&workerThread_, &QThread::finished, worker_, &QObject::deleteLater);
@@ -100,6 +108,8 @@ void AppViewModel::openRepository(const QString &path)
     activeId_ = id;
     emit tabsChanged();
     emit startupChanged();
+    emit graphRowsChanged();
+    emit graphChanged();
 
     QMetaObject::invokeMethod(worker_, [this, id, absolute] {
         if (QThread::currentThread()->isInterruptionRequested())
@@ -128,6 +138,8 @@ void AppViewModel::openRepository(const QString &path)
             if (priorPath != pathFromSnapshot(*session))
                 emit tabsChanged();
             emit startupChanged();
+            if (snapshot)
+                requestGraphPage(id);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
@@ -138,6 +150,9 @@ void AppViewModel::activateRepository(int id)
         return;
     activeId_ = id;
     emit startupChanged();
+    emit graphRowsChanged();
+    emit graphChanged();
+    prefetchActiveGraph();
 }
 
 void AppViewModel::closeRepository(int id)
@@ -147,10 +162,19 @@ void AppViewModel::closeRepository(int id)
         return;
 
     const auto next = sessions_.erase(session);
-    if (id == activeId_)
+    const bool active = id == activeId_;
+    if (active)
         activeId_ = next != sessions_.end() ? next->id : sessions_.empty() ? 0 : sessions_.back().id;
+    QMetaObject::invokeMethod(worker_, [worker = worker_, id] {
+        worker->walks.erase(id);
+    }, Qt::QueuedConnection);
     emit tabsChanged();
     emit startupChanged();
+    if (active) {
+        emit graphRowsChanged();
+        emit graphChanged();
+        prefetchActiveGraph();
+    }
 }
 
 void AppViewModel::toggleSidebar()
@@ -290,6 +314,167 @@ QVariantList AppViewModel::sidebarRows() const
         const QString label = QString::fromUtf8(ref.name.c_str());
         append(current ? tr("HEAD  %1").arg(label) : label, false, current);
         previousKind = kind;
+    }
+    return rows;
+}
+
+const core::GraphPage *AppViewModel::activeGraphPage() const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot || !session->snapshot->graph)
+        return nullptr;
+    const auto &pages = session->snapshot->graph->pages;
+    return session->graphPageIndex < pages.size() ? pages[session->graphPageIndex].get() : nullptr;
+}
+
+bool AppViewModel::graphReady() const
+{
+    const auto *session = activeSession();
+    return session && session->snapshot && session->snapshot->graph;
+}
+
+bool AppViewModel::graphPending() const
+{
+    const auto *session = activeSession();
+    return session && session->graphPending;
+}
+
+bool AppViewModel::graphFailed() const
+{
+    const auto *session = activeSession();
+    return graphReady() && session->snapshot->graph->failed;
+}
+
+bool AppViewModel::graphCanGoOlder() const
+{
+    const auto *session = activeSession();
+    return graphReady() && session->graphPageIndex + 1 < session->snapshot->graph->pages.size();
+}
+
+bool AppViewModel::graphCanGoNewer() const
+{
+    const auto *session = activeSession();
+    return session && session->graphPageIndex > 0;
+}
+
+void AppViewModel::showNewerGraphPage()
+{
+    if (!graphCanGoNewer())
+        return;
+    --findSession(sessions_, activeId_)->graphPageIndex;
+    emit graphRowsChanged();
+    emit graphChanged();
+}
+
+void AppViewModel::showOlderGraphPage()
+{
+    if (!graphCanGoOlder())
+        return;
+    ++findSession(sessions_, activeId_)->graphPageIndex;
+    emit graphRowsChanged();
+    emit graphChanged();
+    prefetchActiveGraph();
+}
+
+void AppViewModel::prefetchActiveGraph()
+{
+    if (graphReady() && !graphCanGoOlder())
+        requestGraphPage(activeId_);
+}
+
+void AppViewModel::requestGraphPage(int id)
+{
+    auto session = findSession(sessions_, id);
+    if (session == sessions_.end() || !session->snapshot || session->graphPending)
+        return;
+    const auto snapshot = session->snapshot;
+    if (snapshot->graph && (snapshot->graph->complete || snapshot->graph->failed))
+        return;
+
+    session->graphPending = true;
+    QMetaObject::invokeMethod(worker_, [this, snapshot, id] {
+        if (QThread::currentThread()->isInterruptionRequested())
+            return;
+        auto &walk = worker_->walks[id];
+        if (!walk)
+            walk = std::make_unique<core::GraphWalk>(*snapshot);
+        const auto page = walk->nextPage();
+        if (page->complete || page->failed)
+            worker_->walks.erase(id);
+
+        QMetaObject::invokeMethod(this, [this, page, id] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end())
+                return;
+
+            auto snapshot = std::make_shared<core::RepositorySnapshot>(*session->snapshot);
+            const bool firstPage = !snapshot->graph;
+            auto window = firstPage ? std::make_shared<core::GraphWindow>()
+                : std::make_shared<core::GraphWindow>(*snapshot->graph);
+            if (!page->rows.empty())
+                window->pages.push_back(page);
+            window->complete = page->complete;
+            window->failed = page->failed;
+            snapshot->graph = std::move(window);
+            session->snapshot = std::move(snapshot);
+            session->graphPending = false;
+            if (id == activeId_) {
+                if (firstPage)
+                    emit graphRowsChanged();
+                emit graphChanged();
+                if (firstPage)
+                    prefetchActiveGraph();
+            }
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+
+    if (id == activeId_)
+        emit graphChanged();
+}
+
+int AppViewModel::graphLaneCount() const
+{
+    const auto *page = activeGraphPage();
+    return page ? static_cast<int>(page->laneCount) : 0;
+}
+
+int AppViewModel::graphFirstRow() const
+{
+    const auto *page = activeGraphPage();
+    return page ? static_cast<int>(page->offset) + 1 : 0;
+}
+
+QVariantList AppViewModel::graphRows() const
+{
+    const auto *page = activeGraphPage();
+    if (!page)
+        return {};
+
+    QVariantList rows;
+    rows.reserve(static_cast<int>(page->rows.size()));
+    for (const auto &row : page->rows) {
+        QVariantList through;
+        for (const auto lane : row.through)
+            through.append(static_cast<int>(lane));
+        QVariantList parents;
+        for (const auto lane : row.parentLanes)
+            parents.append(static_cast<int>(lane));
+        QVariantList refs;
+        for (const auto &ref : row.refs) {
+            refs.append(QVariantMap{
+                {QStringLiteral("label"), QString::fromUtf8(ref.label.c_str())},
+                {QStringLiteral("kind"), static_cast<int>(ref.kind)},
+            });
+        }
+        rows.append(QVariantMap{
+            {QStringLiteral("id"), QString::fromLatin1(row.id.c_str())},
+            {QStringLiteral("summary"), QString::fromUtf8(row.summary.c_str())},
+            {QStringLiteral("lane"), static_cast<int>(row.lane)},
+            {QStringLiteral("incoming"), row.incoming},
+            {QStringLiteral("through"), through},
+            {QStringLiteral("parents"), parents},
+            {QStringLiteral("refs"), refs},
+        });
     }
     return rows;
 }
