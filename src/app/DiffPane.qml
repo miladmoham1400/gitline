@@ -112,6 +112,28 @@ Rectangle {
             }
         }
 
+        RowLayout {
+            visible: pane.split && horizontal.visible
+            Layout.fillWidth: true
+            spacing: 0
+
+            Text {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: qsTr("Before")
+                color: theme.muted
+                font.pixelSize: theme.small
+            }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                text: qsTr("After")
+                color: theme.muted
+                font.pixelSize: theme.small
+            }
+        }
+
         Flickable {
             id: horizontal
             Layout.fillWidth: true
@@ -127,7 +149,9 @@ Rectangle {
             ListView {
                 id: lines
                 objectName: "diffLines"
-                width: horizontal.contentWidth
+                // Keep both line-number gutters and both columns on screen while the code pans.
+                x: horizontal.contentX
+                width: horizontal.width
                 height: horizontal.height
                 clip: true
                 model: pane.diff || null
@@ -155,6 +179,7 @@ Rectangle {
                         width: pane.split ? parent.width / 2 : parent.width
                         height: 23
                         theme: pane.theme
+                        textOffset: horizontal.contentX / (pane.split ? 2 : 1)
                         content: model.diffRow.left || ""
                         number: model.diffRow.old >= 0 ? String(model.diffRow.old) : ""
                         change: !model.diffRow.context && model.diffRow.old >= 0 ? "deleted" : ""
@@ -168,10 +193,19 @@ Rectangle {
                         y: !pane.split && model.diffRow.old >= 0 ? 23 : 0
                         height: 23
                         theme: pane.theme
+                        textOffset: horizontal.contentX / (pane.split ? 2 : 1)
                         content: model.diffRow.right || ""
                         number: model.diffRow.next >= 0 ? String(model.diffRow.next) : ""
                         change: !model.diffRow.context && model.diffRow.next >= 0 ? "added" : ""
                         marker: change === "added" ? "+" : ""
+                    }
+
+                    Rectangle {
+                        visible: pane.split && !model.diffRow.header
+                        x: parent.width / 2
+                        width: 1
+                        height: parent.height
+                        color: theme.line
                     }
                 }
             }
