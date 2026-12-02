@@ -54,7 +54,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-02 / Milad / GL-001 / codex/gl-001
 - Completed — Recorded the ten kickoff decisions, added the MIT LICENSE, and updated the release, dependency, packaging, and validation tasks. v1.0 excludes AI and retains non-AI repository inspection.
 - Verification — Checked all 33 task IDs and prerequisite order, the ten decision entries, the presence of the MIT license, and task and coverage links.
-- Next step — Claim GL-002. Use the kickoff decisions to set up CMake presets, pin vcpkg and Qt, and configure the three-platform CI matrix.
+- Next step — Claim GL-002. Use the kickoff decisions to set up qmake project files, pin Qt 5.14.2 and libgit2, and configure the three-platform CI matrix.
 
 ## Next Handoff Template
 

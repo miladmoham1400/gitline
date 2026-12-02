@@ -13,7 +13,7 @@ Git and a text editor are enough for the first turn. Run these commands from the
 
 Before the first commit, the Git log command will report that there is no history. If the origin remote is configured, run git fetch origin to check the latest state of the shared branch. Make sure your checkout has the latest handoff before starting. Preserve any local changes from the previous contributor and coordinate with them.
 
-The expected implementation tools are a C++20 compiler, CMake, Qt 6 with Qt Quick and test tools, the dependency manager, libgit2, and system Git. GL-001 confirms those choices. GL-002 records the tool versions and the installation, build, and test commands for each platform here. The relevant tasks add QtKeychain and packaging tools.
+The expected implementation tools are a C++17 compiler, qmake, Qt 5.14.2 with Qt Quick and test tools, libgit2, and system Git. GL-001 confirms those choices. GL-002 records the tool versions and the installation, build, and test commands for each platform here. The relevant tasks add QtKeychain and packaging tools.
 
 ## Graphify (optional)
 
