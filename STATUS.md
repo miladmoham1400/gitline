@@ -6,7 +6,7 @@ Planning last updated on 2026-12-02.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — Unassigned
-- Next step — Take the next turn and claim [GL-002](docs/tasks.md#gl-002)
+- Next step — Take the next turn and claim [GL-003](docs/tasks.md#gl-003)
 - Recorded blocker — None
 
 ## Task Status
@@ -16,7 +16,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | Task | Status |
 | --- | --- |
 | [GL-001](docs/tasks.md#gl-001) | DONE |
-| [GL-002](docs/tasks.md#gl-002) | TODO |
+| [GL-002](docs/tasks.md#gl-002) | DONE |
 | [GL-003](docs/tasks.md#gl-003) | TODO |
 | [GL-004](docs/tasks.md#gl-004) | TODO |
 | [GL-005](docs/tasks.md#gl-005) | TODO |
@@ -51,10 +51,12 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 
 ## Latest Handoff
 
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-001 / codex/gl-001
-- Completed — Recorded the ten kickoff decisions, added the MIT LICENSE, and updated the release, dependency, packaging, and validation tasks. v1.0 excludes AI and retains non-AI repository inspection.
-- Verification — Checked all 33 task IDs and prerequisite order, the ten decision entries, the presence of the MIT license, and task and coverage links.
-- Next step — Claim GL-002. Use the kickoff decisions to set up qmake project files, pin Qt 5.14.2 and libgit2, and configure the three-platform CI matrix.
+- Date / owner / task / branch — 2026-12-02 / Milad / GL-002 / codex/gl-002
+- Progress — Added the qmake C++17 Core, QObject ViewModel, QML shell, pinned Qt and libgit2 setup, QtTest and Qt Quick Test smoke targets, and a GitHub Actions matrix. Setup and test commands are in AGENTS.md.
+- Verified on Linux x86_64 — Built with qmake 3.1, Qt 5.14.2, and libgit2 1.9.7. The QtTest, Qt Quick Test, and application smoke runs passed. The workflow passed actionlint.
+- Verified from fresh checkouts — [GitHub Actions run 46891086718](https://github.com/miladmoham1400/gitline/actions/runs/46891086718) passed on Linux x86_64, Windows x64, and Apple Silicon under Rosetta. The tested implementation commit is ea35e8b.
+- Acceptance — Milad approved macOS x86_64 under Rosetta 2 on Apple Silicon. The successful run covers the approved three-platform matrix. The build and test files match the tested commit.
+- Next step — Claim GL-003 and start UI design and package size baselines.
 
 ## Next Handoff Template
 

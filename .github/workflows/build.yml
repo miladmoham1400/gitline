@@ -1,0 +1,97 @@
+name: Build and smoke test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: '5.14.2'
+  QT_QPA_PLATFORM: offscreen
+  QT_QUICK_BACKEND: software
+
+jobs:
+  smoke:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86_64
+            runner: ubuntu-24.04
+            qt-host: linux
+            qt-arch: gcc_64
+            qt-dir: gcc_64
+          - label: Windows x64
+            runner: windows-2022
+            qt-host: windows
+            qt-arch: win64_msvc2017_64
+            qt-dir: msvc2017_64
+          - label: macOS Apple Silicon host (Rosetta x86_64)
+            runner: macos-15
+            qt-host: mac
+            qt-arch: clang_64
+            qt-dir: clang_64
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Linux Qt runtime prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+
+      - name: Enable Rosetta for the Qt 5.14.2 Intel SDK
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          if ! arch -x86_64 /usr/bin/true; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+
+      - name: Install pinned tools and Qt SDK
+        shell: bash
+        run: |
+          python -m pip install aqtinstall==3.3.0 cmake==3.31.6
+          aqt install-qt "${{ matrix.qt-host }}" desktop "$QT_VERSION" "${{ matrix.qt-arch }}" -O "$RUNNER_TEMP/Qt"
+          echo "$RUNNER_TEMP/Qt/$QT_VERSION/${{ matrix.qt-dir }}/bin" >> "$GITHUB_PATH"
+
+      - name: Build pinned libgit2 SDK
+        shell: bash
+        run: |
+          python tools/build-libgit2.py "$RUNNER_TEMP/gitlane-deps/libgit2"
+          echo "GITLANE_LIBGIT2_PREFIX=$RUNNER_TEMP/gitlane-deps/libgit2" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/gitlane-deps/libgit2/bin" >> "$GITHUB_PATH"
+
+      - name: Build and test on Linux and macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir build
+          cd build
+          qmake ../gitlane.pro CONFIG+=release CONFIG-=debug
+          make -j2
+          bin/gitlane-core-test
+          bin/gitlane-quick-test -input ../tests/quick
+          bin/gitlane --smoke
+
+      - name: Build and test on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          mkdir build
+          cd build
+          qmake ..\gitlane.pro CONFIG+=release CONFIG-=debug || exit /b 1
+          nmake || exit /b 1
+          bin\gitlane-core-test.exe || exit /b 1
+          bin\gitlane-quick-test.exe -input ..\tests\quick || exit /b 1
+          bin\gitlane.exe --smoke || exit /b 1
