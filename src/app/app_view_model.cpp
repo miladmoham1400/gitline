@@ -43,7 +43,7 @@ public:
     std::unordered_map<int, std::unique_ptr<core::GraphWalk>> walks;
 };
 
-AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker)
+AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker), diff_(worker_)
 {
     worker_->moveToThread(&workerThread_);
     connect(&workerThread_, &QThread::finished, worker_, &QObject::deleteLater);
@@ -111,6 +111,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    diff_.clear();
     emit tabsChanged();
     emit startupChanged();
     refreshGraphModel();
@@ -155,6 +156,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    diff_.clear();
     emit startupChanged();
     refreshGraphModel();
     refreshCommitDetails();
@@ -179,6 +181,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        diff_.clear();
         refreshGraphModel();
         refreshCommitDetails();
         emit graphChanged();
@@ -513,6 +516,19 @@ void AppViewModel::toggleChangedFolder(int row)
     changedFiles_.toggleFolder(row);
 }
 
+void AppViewModel::openChangedFile(int row)
+{
+    const auto *session = activeSession();
+    const auto *path = changedFiles_.pathAt(row);
+    if (!session || !session->details || !path || path->kind == core::ChangeKind::Directory)
+        return;
+
+    const auto before = path->kind == core::ChangeKind::Added ? std::string()
+        : path->previousPath.empty() ? path->path : path->previousPath;
+    const auto after = path->kind == core::ChangeKind::Deleted ? std::string() : path->path;
+    diff_.open(session->snapshot->directory, session->details->id, before, after);
+}
+
 void AppViewModel::selectGraphRow(int row)
 {
     const auto *page = activeGraphPage();
@@ -525,6 +541,7 @@ void AppViewModel::selectGraphRow(int row)
     if (session->selectedCommit == id)
         return;
 
+    diff_.clear();
     session->selectedCommit = id;
     session->details.reset();
     session->detailsPending = true;

@@ -7,6 +7,7 @@ Item {
     property var theme
     property var graphModel
     property var changedFiles
+    property var diffModel
     property var details: ({})
     property string selectedCommit
     property int selectedRow: -1
@@ -23,6 +24,7 @@ Item {
     signal showOlder()
     signal selectRow(int row)
     signal toggleFolder(int row)
+    signal openFile(int row)
 
     readonly property bool wide: width >= 820
     readonly property int graphWidth: Math.min(188, Math.max(34, 16 + laneCount * 14))
@@ -35,6 +37,7 @@ Item {
         rowSpacing: theme.gap
 
         ColumnLayout {
+            visible: !history.diffModel || !history.diffModel.path
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 8
@@ -209,6 +212,14 @@ Item {
             }
         }
 
+        DiffPane {
+            visible: Boolean(history.diffModel && history.diffModel.path)
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            theme: history.theme
+            diff: history.diffModel
+        }
+
         CommitDetailsPane {
             visible: history.selectedCommit.length > 0
             Layout.fillWidth: !history.wide
@@ -221,6 +232,7 @@ Item {
             pending: history.detailsPending
             changedFiles: history.changedFiles
             onFolderRequested: history.toggleFolder(row)
+            onFileRequested: history.openFile(row)
         }
     }
 

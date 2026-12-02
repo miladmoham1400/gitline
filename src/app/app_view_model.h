@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diff_model.h"
 #include "history_models.h"
 #include "repo_session.h"
 
@@ -31,6 +32,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool sidebarVisible READ sidebarVisible NOTIFY startupChanged)
     Q_PROPERTY(QAbstractItemModel *graphModel READ graphModel CONSTANT)
     Q_PROPERTY(QAbstractItemModel *changedFiles READ changedFiles CONSTANT)
+    Q_PROPERTY(QObject *diffModel READ diffModel CONSTANT)
     Q_PROPERTY(int selectedGraphRow READ selectedGraphRow NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedCommit READ selectedCommit NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap commitDetails READ commitDetails NOTIFY detailsChanged)
@@ -56,6 +58,7 @@ public:
     Q_INVOKABLE void showOlderGraphPage();
     Q_INVOKABLE void selectGraphRow(int row);
     Q_INVOKABLE void toggleChangedFolder(int row);
+    Q_INVOKABLE void openChangedFile(int row);
 
     QString backendVersion() const;
     QString repositoryState() const;
@@ -67,6 +70,7 @@ public:
     QVariantList sidebarRows() const;
     QAbstractItemModel *graphModel() { return &graphModel_; }
     QAbstractItemModel *changedFiles() { return &changedFiles_; }
+    DiffModel *diffModel() { return &diff_; }
     int selectedGraphRow() const;
     QString selectedCommit() const;
     QVariantMap commitDetails() const;
@@ -104,6 +108,7 @@ private:
     std::vector<RepoSession> sessions_;
     GraphListModel graphModel_;
     ChangedFilesModel changedFiles_;
+    DiffModel diff_;
     int activeId_ = 0;
     int nextId_ = 1;
     bool gitProbeDone_ = false;

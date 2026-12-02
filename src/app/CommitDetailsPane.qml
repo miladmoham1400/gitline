@@ -9,6 +9,7 @@ Rectangle {
     property string selectedCommit
     property bool pending: false
     signal folderRequested(int row)
+    signal fileRequested(int row)
 
     color: theme.surface
     border.color: theme.line
@@ -126,7 +127,7 @@ Rectangle {
             delegate: Rectangle {
                 width: files.width
                 height: 26
-                color: pointer.containsMouse && model.isFolder ? theme.raised : "transparent"
+                color: pointer.containsMouse ? theme.raised : "transparent"
 
                 Text {
                     anchors.fill: parent
@@ -143,10 +144,9 @@ Rectangle {
                 MouseArea {
                     id: pointer
                     anchors.fill: parent
-                    enabled: model.isFolder
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: panel.folderRequested(index)
+                    onClicked: model.isFolder ? panel.folderRequested(index) : panel.fileRequested(index)
                 }
             }
         }
