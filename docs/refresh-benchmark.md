@@ -1,6 +1,6 @@
 # Working tree refresh benchmark
 
-GL-010 uses a trailing 150 ms debounce per open worktree. Notifications merge the changed scopes and exact paths. Git reads run on worker threads and the ViewModel publishes only the current revision. File edits can refresh exact paths. Directory or ignore-rule changes rescan the working tree. An index change recalculates both staged and unstaged results because the index is the comparison baseline for both. HEAD and shared refs refresh metadata independently. A moved HEAD also updates file status. The write completion hook uses the same scheduler.
+GL-010 uses a trailing 150 ms debounce per open worktree. Notifications merge the changed scopes and exact paths. Git reads run on worker threads and the ViewModel publishes only the current revision. File edits can refresh exact paths. Directory or ignore-rule changes rescan the working tree. An index change recalculates both staged and unstaged results because the index is the comparison baseline for both. HEAD and shared refs refresh metadata independently. A moved HEAD also updates file status. The write completion hook uses the same scheduler. When the operating system cannot register a path, the watcher polls that path every 500 ms and only enqueues refreshes when its metadata changes.
 
 ## Reproduce
 
@@ -21,11 +21,11 @@ Intel Core i7-13700H, Ubuntu 26.04, Linux 7.0.0-44, GCC 15.2, Qt 5.14.2, libgit2
 
 | Scenario | Debounce (ms) | Execution (ms) | Largest heartbeat gap (ms) |
 | --- | ---: | ---: | ---: |
-| Single-file edit | 151 | 27 | 12 |
-| Burst across directories | 151 | 17 | 12 |
-| Index-only update | 150 | 72 | 12 |
-| Shared ref update | 150 | 1 | 12 |
+| Single-file edit | 150 | 26 | 11 |
+| Burst across directories | 151 | 20 | 11 |
+| Index-only update | 151 | 62 | 14 |
+| Shared ref update | 150 | 1 | 13 |
 | HEAD-only update | 150 | 1 | 11 |
-| Git write completion | 151 | 57 | 13 |
-| Linked worktree file | 150 | 13 | 12 |
-| Linked worktree index | 151 | 60 | 13 |
+| Git write completion | 151 | 33 | 12 |
+| Linked worktree file | 151 | 16 | 11 |
+| Linked worktree index | 150 | 50 | 10 |

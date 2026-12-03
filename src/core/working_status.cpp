@@ -2,6 +2,8 @@
 
 #include "git_reader_private.h"
 
+#include <utility>
+
 namespace gitlane::core {
 namespace {
 

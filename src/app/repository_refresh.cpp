@@ -37,11 +37,22 @@ public:
         connect(this, &QFileSystemWatcher::directoryChanged, this, [this](const QString &dir) { changed(dir, true); });
         rebuild();
         auto *poll = new QTimer(this);
-        poll->setInterval(2000);
+        poll->setInterval(500);
         connect(poll, &QTimer::timeout, this, [this] {
-            if (incomplete_) {
-                notify_({All, true, {}});
-                rebuild();
+            const auto paths = missed_.keys();
+            for (const auto &name : paths) {
+                const auto previous = missed_.find(name);
+                if (previous == missed_.end())
+                    continue;
+                const QFileInfo info(name);
+                const auto now = stamp(info);
+                const auto wasDirectory = previous->directory;
+                if (now == previous->value)
+                    continue;
+                previous->value = now;
+                changed(name, wasDirectory);
+                if (!info.exists())
+                    missed_.remove(name);
             }
         });
         poll->start();
@@ -73,20 +84,40 @@ private:
         }
     }
 
+    void watch(const QStringList &names)
+    {
+        if (names.isEmpty())
+            return;
+        const auto failed = addPaths(names);
+        const QSet<QString> unavailable(failed.begin(), failed.end());
+        for (const auto &name : names) {
+            if (unavailable.contains(name)) {
+                const QFileInfo info(name);
+                if (!missed_.contains(name))
+                    missed_.insert(name, {stamp(info), info.isDir()});
+            } else {
+                missed_.remove(name);
+            }
+        }
+    }
+
     void reconcile(const QSet<QString> &wanted, const QSet<QString> &current)
     {
-        const auto added = wanted - current;
         const auto removed = current - wanted;
-        if (!removed.isEmpty())
-            removePaths(removed.values());
-        if (!added.isEmpty())
-            incomplete_ |= !addPaths(added.values()).isEmpty();
+        const auto deleted = files() + directories();
+        const QSet<QString> registered(deleted.begin(), deleted.end());
+        const auto removeRegistered = removed & registered;
+        if (!removeRegistered.isEmpty())
+            removePaths(removeRegistered.values());
+        for (const auto &name : removed)
+            missed_.remove(name);
+        watch((wanted - current).values());
     }
 
     QSet<QString> watchedUnder(const QString &root) const
     {
         QSet<QString> watched;
-        for (const auto &item : files() + directories())
+        for (const auto &item : files() + directories() + missed_.keys())
             if (below(item, root))
                 watched.insert(item);
         return watched;
@@ -109,7 +140,6 @@ private:
 
     void rebuild()
     {
-        incomplete_ = false;
         QSet<QString> wanted{git_, common_};
         if (!worktree_.isEmpty())
             collectTree(worktree_, wanted);
@@ -121,7 +151,7 @@ private:
                 wanted.insert(name);
             stamps_.insert(name, stamp(info));
         }
-        const auto old = files() + directories();
+        const auto old = files() + directories() + missed_.keys();
         reconcile(wanted, QSet<QString>(old.begin(), old.end()));
     }
 
@@ -171,8 +201,8 @@ private:
             QSet<QString> wanted;
             collectTree(item, wanted);
             reconcile(wanted, watchedUnder(item));
-        } else if (QFileInfo::exists(item) && !files().contains(item)) {
-            incomplete_ |= !addPath(item);
+        } else if (QFileInfo::exists(item) && !files().contains(item) && !missed_.contains(item)) {
+            watch({item});
         }
     }
 
@@ -180,8 +210,13 @@ private:
     QString git_;
     QString common_;
     std::function<void(RefreshRequest)> notify_;
+    struct MissedWatch
+    {
+        QPair<qint64, qint64> value;
+        bool directory;
+    };
     QHash<QString, QPair<qint64, qint64>> stamps_;
-    bool incomplete_ = false;
+    QHash<QString, MissedWatch> missed_;
 };
 
 RefreshResult scanRepository(const RepositoryRefresh::Snapshot &baseline, const RefreshRequest &request)
