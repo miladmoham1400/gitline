@@ -3,11 +3,11 @@
 Planning last updated on 2026-12-03.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-009](docs/tasks.md#gl-009)
-- Current owner — Milad
-- Working branch — codex/gl-009
-- Next step — Verify pinned Linux v6.12 benchmark and final CI before merging GL-009
-- Recorded blocker — None. Full-history evidence is being collected on Linux CI.
+- Active task — None
+- Current owner — None
+- Working branch — main
+- Next step — Create the GL-010 branch from updated main and start the scoped refresh task.
+- Recorded blocker — None
 
 ## Task Status
 
@@ -23,7 +23,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
-| [GL-009](docs/tasks.md#gl-009) | IN_PROGRESS |
+| [GL-009](docs/tasks.md#gl-009) | DONE |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
@@ -54,14 +54,9 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-03 / Milad / GL-009 / codex/gl-009
 - Completed — Added an indexed child-before-parent walk and a fast native single-tip linear prefix. Retained the libgit2 fallback and the existing lane renderer. Added indexed tests for linear, merge, and octopus histories.
 - Verified locally — Three 1,200,000-commit samples with an index measured medians of 388 ms open, 189,380 KiB combined peak RSS, 17 ms first search result, and 61.84 FPS. The same fixture without an index measured 145 ms open, 141,256 KiB combined peak RSS, 22 ms search, and 61.84 FPS. The fixed 12,000-commit fixture passed all enforced budgets.
-- Remaining — Collect CI and the pinned Linux v6.12 results. Merge only once acceptance passes.
-
-## Prior GL-009 Handoff
-
-- Date / owner / task / branch — 2026-12-02 / Milad / GL-009 / codex/gl-009
-- Completed — Implemented five history filters with incremental results and direct parent links. Added a per-commit CI fixture report, reproducible benchmark tooling, and stripped the staged AppImage libraries to stay within the existing size caps.
-- Verified locally — Core, Qt Quick, repository smoke tests and AppImage startup and preview passed. The enforced 12,000-commit fixture passed all budgets. The 1,200,000-commit diagnostic measured 6,420 ms open, 875,072 KiB peak RSS, 12 ms to first search result, and 61.79 FPS. See the [benchmark procedure](docs/history-benchmark.md).
-- Remaining — Keep GL-009 active. Remove eager preparation for the unfiltered topological graph, preserving parent/child lane correctness. Recheck the large synthetic case, then use a complete checkout at Linux v6.12 and run the documented benchmark with `--kernel` and `--enforce` on the reference machine. Merge only once acceptance passes.
+- Verified in CI — [Run 47045692778](https://github.com/miladmoham1400/gitline/actions/runs/47045692778) benchmarked Linux v6.12 at `adc218676eef25575469234709c2d87185ca223a` with 1,311,256 commits and a complete commit history. The indexed workload passed all budgets: 454 ms cold open, 61.84 FPS, 13 ms first search result, and 202,812 KiB combined peak RSS. Standalone startup was 46 ms. The earlier [run 47045402528](https://github.com/miladmoham1400/gitline/actions/runs/47045402528) passed Linux, Windows, and macOS.
+- Package — Local AppImage smoke passed at 23,009,784 bytes downloaded and 60,834,200 bytes extracted, within the existing caps.
+- Next step — Start [GL-010](docs/tasks.md#gl-010) from updated main on a new branch. No GL-010 implementation began in this turn.
 
 ## Previous Handoff
 
