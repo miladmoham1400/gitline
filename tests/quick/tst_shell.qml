@@ -47,6 +47,32 @@ Item {
             shell.repositoryOpenRequested.disconnect(receive)
         }
 
+        function test_liveWorkingChangesStates() {
+            shell.repositoryPath = "/workspace/repository"
+            shell.viewState = "repository"
+            shell.width = 680
+            shell.workingStatusState = "loading"
+            var button = findChild(shell, "showWorkingChanges")
+            button.triggered()
+            var changes = findChild(shell, "workingChanges")
+            verify(changes.visible)
+            var status = findChild(changes, "workingChangesState")
+            compare(status.text, "Reading working tree…")
+            shell.workingStatusState = "ready"
+            compare(status.text, "No working changes.")
+            shell.stagedFiles = [{path: "docs/changed.md", kind: "M"}]
+            shell.unstagedFiles = [{path: "src/added.cpp", kind: "A"}]
+            tryVerify(function() { return !status.visible })
+            tryCompare(findChild(changes, "StagedStatusHeading"), "text", "Staged · 1")
+            tryCompare(findChild(changes, "UnstagedStatusHeading"), "text", "Unstaged · 1")
+            shell.workingStatusState = "error"
+            compare(status.text, "Could not read working tree status.")
+            shell.showingChanges = false
+            shell.repositoryPath = ""
+            shell.viewState = Qt.binding(function() { return shell.designPreview ? "ready" : "empty" })
+            shell.width = 900
+        }
+
         function test_sidebarAdaptsToNarrowWorkspace() {
             var sidebar = findChild(shell, "repositorySidebar")
             shell.designPreview = true

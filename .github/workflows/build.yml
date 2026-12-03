@@ -104,6 +104,22 @@ jobs:
           bin\gitlane.exe --smoke || exit /b 1
           python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
 
+      - name: Verify scoped refresh performance
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          GITLANE_REFRESH_BENCHMARK=1 build/bin/gitlane-core-test refreshWorkingTreeScenarios \
+            | tee build/refresh-benchmark.txt
+          cat build/refresh-benchmark.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store refresh benchmark
+        if: runner.os == 'Linux' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitlane-refresh-benchmark
+          path: build/refresh-benchmark.txt
+          if-no-files-found: ignore
+
       - name: Measure fixed history fixture
         if: runner.os == 'Linux'
         run: |

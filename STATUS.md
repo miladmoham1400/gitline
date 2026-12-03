@@ -6,7 +6,7 @@ Planning last updated on 2026-12-03.
 - Active task — None
 - Current owner — None
 - Working branch — main
-- Next step — Create the GL-010 branch from updated main and start the scoped refresh task.
+- Next step — Create the GL-011 branch from updated main and connect the write queue to scoped refresh.
 - Recorded blocker — None
 
 ## Task Status
@@ -24,7 +24,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
 | [GL-009](docs/tasks.md#gl-009) | DONE |
-| [GL-010](docs/tasks.md#gl-010) | TODO |
+| [GL-010](docs/tasks.md#gl-010) | DONE |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
 | [GL-013](docs/tasks.md#gl-013) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-03 / Milad / GL-010 / codex/gl-010
+- Completed — Added live staged and unstaged status, independent worktree/HEAD/refs/index refresh scopes, path-based application updates, and a per-worktree 150 ms trailing debounce. Git scans run off the UI thread, and superseded results are discarded. The write completion hook is ready for the GL-011 queue.
+- Verified — A deterministic debounce test, an actual out-of-order worker race, a UI heartbeat, and worktree integration tests passed. The 10,000-file reference workload passed all eight scenarios. Execution ranged from 1 to 62 ms locally and 1 to 34 ms in [CI run 47052300895](https://github.com/miladmoham1400/gitline/actions/runs/47052300895). The measured UI heartbeat gap stayed at or below 14 ms and the debounce was measured separately. See the [benchmark procedure](docs/refresh-benchmark.md).
+- Package and regression — Core and Qt Quick checks, repository smoke, and the GL-009 fixed history benchmark passed locally. The local AppImage started successfully at 23,042,552 bytes downloaded and 60,903,832 bytes extracted, within the existing caps.
+- Next step — Start [GL-011](docs/tasks.md#gl-011) from updated main on its own branch. No GL-011 implementation began in this turn.
+
+## Previous GL-009 Handoff
 
 - Date / owner / task / branch — 2026-12-03 / Milad / GL-009 / codex/gl-009
 - Completed — Added an indexed child-before-parent walk and a fast native single-tip linear prefix. Retained the libgit2 fallback and the existing lane renderer. Added indexed tests for linear, merge, and octopus histories.

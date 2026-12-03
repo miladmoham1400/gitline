@@ -19,6 +19,8 @@ struct RepoSession
     std::shared_ptr<const core::RepositorySnapshot> snapshot;
     std::size_t graphPageIndex = 0;
     bool graphPending = false;
+    unsigned graphGeneration = 0;
+    bool statusFailed = false;
     QString selectedCommit;
     bool detailsPending = false;
     std::shared_ptr<const core::CommitDetails> details;

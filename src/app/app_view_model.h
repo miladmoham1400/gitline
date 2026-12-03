@@ -3,6 +3,7 @@
 #include "diff_model.h"
 #include "history_models.h"
 #include "repo_session.h"
+#include "repository_refresh.h"
 
 #include <QObject>
 #include <QStringList>
@@ -21,6 +22,9 @@ namespace core { struct GraphPage; }
 class AppViewModel final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
+    Q_PROPERTY(QVariantList unstagedFiles READ unstagedFiles NOTIFY workingStatusChanged)
+    Q_PROPERTY(QString workingStatusState READ workingStatusState NOTIFY workingStatusChanged)
     Q_PROPERTY(QString backendVersion READ backendVersion CONSTANT)
     Q_PROPERTY(QString repositoryState READ repositoryState NOTIFY startupChanged)
     Q_PROPERTY(QString headSummary READ headSummary NOTIFY startupChanged)
@@ -67,6 +71,10 @@ public:
     Q_INVOKABLE void toggleChangedFolder(int row);
     Q_INVOKABLE void openChangedFile(int row);
 
+    QVariantList stagedFiles() const;
+    QVariantList unstagedFiles() const;
+    QString workingStatusState() const;
+    void gitWriteCompleted(int id, unsigned scopes) { refresh_.gitWriteCompleted(id, scopes); }
     QString backendVersion() const;
     QString repositoryState() const;
     QString headSummary() const;
@@ -99,6 +107,8 @@ public:
     bool startupDone() const;
 
 signals:
+    void workingStatusChanged();
+    void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
     void startupChanged();
     void tabsChanged();
     void graphChanged();
@@ -115,9 +125,11 @@ private:
     void prefetchActiveGraph();
     void requestGraphPage(int id);
     void scanSearch(unsigned int generation);
+    void applyRefresh(int id, const RefreshResult &result);
 
     QThread workerThread_;
     RepositoryWorker *worker_;
+    RepositoryRefresh refresh_;
     std::vector<RepoSession> sessions_;
     GraphListModel graphModel_;
     GraphListModel searchModel_;

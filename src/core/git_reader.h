@@ -33,6 +33,7 @@ struct RepositorySnapshot
     std::string directory;
     std::string gitDirectory;
     std::string commonDirectory;
+    bool bare = false;
     RepositoryHead head;
     std::vector<RepositoryRef> refs;
     RepositoryOperation operation = RepositoryOperation::None;
@@ -43,6 +44,8 @@ struct RepositorySnapshot
 
 // Each call owns its repository and references on the calling thread.
 // A missing snapshot means the directory could not be opened or read.
-std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8Path);
+std::shared_ptr<const RepositorySnapshot> readRepository(
+    const std::string &utf8Path, const RepositorySnapshot *previous = nullptr,
+    bool refreshHead = true, bool refreshRefs = true);
 
 } // namespace gitlane::core

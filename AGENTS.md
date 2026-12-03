@@ -75,6 +75,7 @@ GitLane looks up Git on PATH unless an executable is provided with `--git-execut
 Keep Git and network work off the UI thread. Startup reads and Git capability probes run on a worker, with queued delivery to the ViewModel. The Git CLI service emits raw output for consumers. Its diagnostics use fixed messages that exclude paths, arguments, credentials, settings, and subprocess output. Git writes and hosting features belong to later tasks.
 
 Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce GL-009 performance measurements.
+Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
 
 ## Graphify (optional)
 
