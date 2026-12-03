@@ -32,6 +32,9 @@ Window {
         sidebarRows: appViewModel.sidebarRows
         activeRepository: appViewModel.activeRepository
         sidebarVisible: appViewModel.sidebarVisible
+        stagedFiles: appViewModel.stagedFiles
+        unstagedFiles: appViewModel.unstagedFiles
+        workingStatusState: appViewModel.workingStatusState
         graphModel: appViewModel.graphModel
         searchModel: appViewModel.searchModel
         searchActive: appViewModel.searchActive

@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-03.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-010 branch from updated main and start the scoped refresh task.
+- Active task — [GL-010](docs/tasks.md#gl-010)
+- Current owner — Milad
+- Working branch — codex/gl-010
+- Next step — Implement and verify scoped working tree refresh.
 - Recorded blocker — None
 
 ## Task Status
@@ -24,7 +24,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
 | [GL-009](docs/tasks.md#gl-009) | DONE |
-| [GL-010](docs/tasks.md#gl-010) | TODO |
+| [GL-010](docs/tasks.md#gl-010) | IN_PROGRESS |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
 | [GL-013](docs/tasks.md#gl-013) | TODO |

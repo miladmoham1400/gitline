@@ -117,7 +117,8 @@ RepositoryOperation operation(git_repository *repository)
 
 } // namespace
 
-std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8Path)
+std::shared_ptr<const RepositorySnapshot> readRepository(
+    const std::string &utf8Path, const RepositorySnapshot *previous, bool refreshHead, bool refreshRefs)
 {
     detail::Libgit2Session session;
     if (!session.initialized)
@@ -129,16 +130,25 @@ std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8
 
     const std::unique_ptr<git_repository, decltype(&git_repository_free)>
         repository(rawRepository, git_repository_free);
-    auto snapshot = std::make_shared<RepositorySnapshot>();
-    snapshot->head = readHead(repository.get());
-    if (snapshot->head.state == HeadState::Unavailable || !readRefs(repository.get(), snapshot->refs))
-        return {};
+    auto snapshot = previous ? std::make_shared<RepositorySnapshot>(*previous)
+                             : std::make_shared<RepositorySnapshot>();
+    if (refreshHead) {
+        snapshot->head = readHead(repository.get());
+        if (snapshot->head.state == HeadState::Unavailable)
+            return {};
+        snapshot->operation = operation(repository.get());
+    }
+    if (refreshRefs) {
+        snapshot->refs.clear();
+        if (!readRefs(repository.get(), snapshot->refs))
+            return {};
+    }
 
     const char *workDirectory = git_repository_workdir(repository.get());
     snapshot->directory = workDirectory ? workDirectory : git_repository_path(repository.get());
     snapshot->gitDirectory = git_repository_path(repository.get());
     snapshot->commonDirectory = git_repository_commondir(repository.get());
-    snapshot->operation = operation(repository.get());
+    snapshot->bare = git_repository_is_bare(repository.get());
     return snapshot;
 }
 

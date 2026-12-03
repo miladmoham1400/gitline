@@ -7,6 +7,7 @@
 #include "git_settings.h"
 #include "private_log.h"
 #include "repo_settings.h"
+#include "working_status.h"
 
 #include <QDateTime>
 #include <QTimer>
@@ -143,8 +144,10 @@ public:
     std::unique_ptr<core::GraphWalk> search;
 };
 
-AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker), diff_(worker_)
+AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker),
+      refresh_([this](int id, const RefreshResult &result) { applyRefresh(id, result); }), diff_(worker_)
 {
+    connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);
     worker_->moveToThread(&workerThread_);
     connect(&workerThread_, &QThread::finished, worker_, &QObject::deleteLater);
     workerThread_.start();
@@ -212,6 +215,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    emit workingStatusChanged();
     clearSearch();
     diff_.clear();
     emit tabsChanged();
@@ -247,8 +251,10 @@ void AppViewModel::openRepository(const QString &path)
             if (priorPath != pathFromSnapshot(*session))
                 emit tabsChanged();
             emit startupChanged();
-            if (snapshot)
+            if (snapshot) {
                 requestGraphPage(id);
+                refresh_.add(id, snapshot);
+            }
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
@@ -258,6 +264,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    emit workingStatusChanged();
     clearSearch();
     diff_.clear();
     emit startupChanged();
@@ -273,6 +280,7 @@ void AppViewModel::closeRepository(int id)
     if (session == sessions_.end())
         return;
 
+    refresh_.remove(id);
     ++*session->detailGeneration;
     const auto next = sessions_.erase(session);
     const bool active = id == activeId_;
@@ -284,6 +292,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        emit workingStatusChanged();
         clearSearch();
         diff_.clear();
         refreshGraphModel();
@@ -291,6 +300,89 @@ void AppViewModel::closeRepository(int id)
         emit graphChanged();
         prefetchActiveGraph();
     }
+}
+
+namespace {
+
+QVariantList fileRows(const RepoSession *session, bool staged)
+{
+    QVariantList rows;
+    if (!session || !session->snapshot || !session->snapshot->status)
+        return rows;
+    for (const auto &[file, status] : session->snapshot->status->files) {
+        const auto flags = staged ? status.staged : status.unstaged;
+        if (!flags)
+            continue;
+        const char *label = flags & core::Conflicted ? "!" : flags & core::Deleted ? "D"
+            : flags & core::Added ? "A" : flags & core::Renamed ? "R" : flags & core::TypeChanged ? "T" : "M";
+        rows.push_back(QVariantMap{{QStringLiteral("path"), QString::fromUtf8(file.c_str())},
+                                   {QStringLiteral("kind"), QString::fromLatin1(label)}});
+    }
+    return rows;
+}
+
+bool sameRef(const core::RepositoryRef &a, const core::RepositoryRef &b)
+{
+    return a.id == b.id && a.name == b.name && a.kind == b.kind;
+}
+
+} // namespace
+
+QVariantList AppViewModel::stagedFiles() const { return fileRows(activeSession(), true); }
+QVariantList AppViewModel::unstagedFiles() const { return fileRows(activeSession(), false); }
+
+QString AppViewModel::workingStatusState() const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot)
+        return QStringLiteral("unavailable");
+    if (session->statusFailed)
+        return QStringLiteral("error");
+    if (session->snapshot->bare)
+        return QStringLiteral("bare");
+    return session->snapshot->status ? QStringLiteral("ready") : QStringLiteral("loading");
+}
+
+void AppViewModel::applyRefresh(int id, const RefreshResult &result)
+{
+    const auto session = findSession(sessions_, id);
+    if (session == sessions_.end())
+        return;
+    auto snapshot = std::make_shared<core::RepositorySnapshot>(*session->snapshot);
+    bool historyChanged = false;
+    if (result.metadata) {
+        const auto &metadata = *result.metadata;
+        historyChanged = snapshot->head.id != metadata.head.id || snapshot->head.name != metadata.head.name
+            || !std::equal(snapshot->refs.begin(), snapshot->refs.end(),
+                           metadata.refs.begin(), metadata.refs.end(), sameRef);
+        snapshot->head = metadata.head;
+        snapshot->refs = metadata.refs;
+        snapshot->operation = metadata.operation;
+    }
+    if (result.status)
+        snapshot->status = result.status;
+    session->statusFailed = result.failed;
+    if (historyChanged) {
+        ++session->graphGeneration;
+        snapshot->graph.reset();
+        session->graphPending = false;
+        session->graphPageIndex = 0;
+        QMetaObject::invokeMethod(worker_, [worker = worker_, id] { worker->walks.erase(id); },
+                                  Qt::QueuedConnection);
+    }
+    session->snapshot = std::move(snapshot);
+    if (id == activeId_) {
+        emit workingStatusChanged();
+        if (result.metadata)
+            emit startupChanged();
+        if (historyChanged) {
+            clearSearch();
+            refreshGraphModel();
+            emit graphChanged();
+        }
+    }
+    if (historyChanged)
+        requestGraphPage(id);
 }
 
 void AppViewModel::toggleSidebar()
@@ -508,7 +600,8 @@ void AppViewModel::requestGraphPage(int id)
         return;
 
     session->graphPending = true;
-    QMetaObject::invokeMethod(worker_, [this, snapshot, id, executable = graphGitExecutable_] {
+    const auto generation = session->graphGeneration;
+    QMetaObject::invokeMethod(worker_, [this, snapshot, id, generation, executable = graphGitExecutable_] {
         if (QThread::currentThread()->isInterruptionRequested())
             return;
         auto &walk = worker_->walks[id];
@@ -521,9 +614,9 @@ void AppViewModel::requestGraphPage(int id)
         if (page->complete || page->failed)
             worker_->walks.erase(id);
 
-        QMetaObject::invokeMethod(this, [this, page, id] {
+        QMetaObject::invokeMethod(this, [this, page, id, generation] {
             auto session = findSession(sessions_, id);
-            if (session == sessions_.end())
+            if (session == sessions_.end() || session->graphGeneration != generation)
                 return;
 
             auto snapshot = std::make_shared<core::RepositorySnapshot>(*session->snapshot);

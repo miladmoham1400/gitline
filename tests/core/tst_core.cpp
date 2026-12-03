@@ -5,6 +5,7 @@
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
+#include "working_status.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -12,7 +13,9 @@
 #include <QImage>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QSemaphore>
 #include <QSignalSpy>
+#include <QTimer>
 #include <QtTest>
 
 #include <cstdio>
@@ -482,6 +485,212 @@ private slots:
         view.selectGraphRow(1);
         QTRY_VERIFY(!view.detailsPending());
         QVERIFY(diff->path().isEmpty());
+    }
+
+    void refreshDebounceAndSupersession()
+    {
+        using namespace gitlane;
+        RefreshSchedule schedule;
+        schedule.notify(0, {Worktree, false, {"a"}});
+        QVERIFY(!schedule.ready(149));
+        QVERIFY(schedule.ready(150));
+        QCOMPARE(schedule.start().paths, QSet<QString>{"a"});
+        const auto first = schedule.revision();
+
+        schedule.notify(220, {Index, false, {}});
+        schedule.notify(340, {Worktree, false, {"b"}});
+        QVERIFY(!schedule.ready(489));
+        QVERIFY(schedule.ready(490));
+        const auto merged = schedule.start();
+        QCOMPARE(merged.scopes, unsigned(Index | Worktree));
+        const QSet<QString> both{"a", "b"};
+        QCOMPARE(merged.paths, both);
+        const auto second = schedule.revision();
+        QVERIFY(schedule.complete(second));
+        QVERIFY(!schedule.complete(first));
+        QVERIFY(!schedule.ready(600));
+
+        schedule.notify(700, {Head, false, {}});
+        QVERIFY(!schedule.ready(849));
+        QVERIFY(schedule.ready(850));
+        QCOMPARE(schedule.start().scopes, unsigned(Head));
+    }
+
+    void refreshRejectsLateWorkerAndKeepsUiResponsive()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(fixtureGit(root.path(), {"init", "-b", "main"}));
+        const auto snapshot = core::readRepository(root.path().toStdString());
+        QVERIFY(snapshot);
+
+        QSemaphore unblock;
+        std::atomic_bool olderStarted{false};
+        std::atomic_bool olderFinished{false};
+        QStringList applied;
+        RepositoryRefresh refresh([&](int, const RefreshResult &result) {
+            applied << QString::fromStdString(result.status->files.begin()->first);
+        }, nullptr, [&](const RepositoryRefresh::Snapshot &, const RefreshRequest &request) {
+            auto status = std::make_shared<core::WorkingTreeStatus>();
+            const auto older = request.paths.contains("old") && !request.paths.contains("new");
+            if (older) {
+                olderStarted = true;
+                unblock.tryAcquire(1, 4000);
+                olderFinished = true;
+            }
+            status->files.emplace(request.paths.contains("new") ? "new" : older ? "old" : "initial",
+                                  core::WorkingFileStatus{0, core::Modified});
+            return RefreshResult{{}, status, false};
+        });
+        refresh.add(1, snapshot);
+        QTRY_COMPARE(applied, QStringList{"initial"});
+        refresh.notify(1, {Worktree, false, {"old"}});
+        QTRY_VERIFY(olderStarted.load());
+        bool heartbeat = false;
+        QTimer::singleShot(0, this, [&] { heartbeat = true; });
+        QTRY_VERIFY(heartbeat);
+        QVERIFY(!olderFinished.load());
+        refresh.notify(1, {Worktree, false, {"new"}});
+        QTRY_COMPARE(applied.size(), 2);
+        QCOMPARE(applied.last(), QString("new"));
+        QVERIFY(!olderFinished.load());
+        unblock.release();
+        QTRY_VERIFY(olderFinished.load());
+        QTest::qWait(50);
+        QCOMPARE(applied.size(), 2);
+    }
+
+    void refreshWorkingTreeScenarios()
+    {
+        using namespace gitlane;
+        const bool benchmark = qEnvironmentVariableIsSet("GITLANE_REFRESH_BENCHMARK");
+        const int fileCount = benchmark ? 10000 : 100;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto primary = root.filePath("primary");
+        const auto linked = root.filePath("linked");
+        QVERIFY(QDir().mkpath(primary));
+        QVERIFY(fixtureGit(primary, {"init", "-b", "main"}));
+        auto relative = [](int i) {
+            return QString("group%1/nested%2/file%3.txt").arg(i % 10).arg(i % 100).arg(i);
+        };
+        auto write = [&](const QString &repo, int number, const QByteArray &data) {
+            QFile file(QDir(repo).filePath(relative(number)));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+        };
+        for (int i = 0; i < fileCount; ++i) {
+            QVERIFY(QDir(primary).mkpath(QString("group%1/nested%2").arg(i % 10).arg(i % 100)));
+            QVERIFY(write(primary, i, "original tracked content\n"));
+        }
+        QVERIFY(fixtureGit(primary, {"add", "."}));
+        QVERIFY(fixtureGit(primary, {"commit", "-m", "Fixed refresh fixture"}, nullptr, 978307200));
+        QVERIFY(fixtureGit(primary, {"worktree", "add", "-b", "linked", linked}));
+        QVERIFY(write(primary, 0, "staged initial\n"));
+        QVERIFY(fixtureGit(primary, {"add", relative(0)}));
+        QVERIFY(write(primary, 1, "unstaged initial\n"));
+
+        AppViewModel view;
+        QSignalSpy metrics(&view, &AppViewModel::refreshMeasured);
+        view.initialize({primary, linked}, {});
+        QTRY_COMPARE_WITH_TIMEOUT(metrics.size(), 2, 10000);
+        const auto tabs = view.repositoryTabs();
+        const int primaryId = tabs.at(0).toMap().value("id").toInt();
+        const int linkedId = tabs.at(1).toMap().value("id").toInt();
+        view.activateRepository(primaryId);
+        auto hasFile = [&](bool staged, int number) {
+            const auto files = staged ? view.stagedFiles() : view.unstagedFiles();
+            return std::any_of(files.begin(), files.end(), [&](const QVariant &row) {
+                return row.toMap().value("path").toString() == relative(number);
+            });
+        };
+        QVERIFY(hasFile(true, 0));
+        QVERIFY(hasFile(false, 1));
+
+        QElapsedTimer heartbeat;
+        QTimer probe;
+        probe.setTimerType(Qt::PreciseTimer);
+        probe.setInterval(5);
+        qint64 maxGap = 0;
+        connect(&probe, &QTimer::timeout, &view, [&] { maxGap = qMax(maxGap, heartbeat.restart()); });
+
+        auto expect = [&](const char *scenario, int id, unsigned required, unsigned forbidden = 0) {
+            maxGap = 0;
+            heartbeat.start();
+            probe.start();
+            auto hasSample = [&] {
+                return std::any_of(metrics.begin(), metrics.end(), [&](const auto &row) {
+                    return row.at(0).toInt() == id;
+                });
+            };
+            QElapsedTimer timeout;
+            timeout.start();
+            while (!hasSample() && timeout.elapsed() < 5000)
+                metrics.wait(static_cast<int>(5000 - timeout.elapsed()));
+            QVERIFY2(hasSample(), scenario);
+            QTest::qWait(210);
+            probe.stop();
+            for (const auto &row : metrics) {
+                if (row.at(0).toInt() != id)
+                    continue;
+                const auto scopes = row.at(1).toUInt();
+                QVERIFY2((scopes & required) == required && !(scopes & forbidden), scenario);
+                const auto debounce = row.at(2).toLongLong();
+                const auto elapsed = row.at(3).toLongLong();
+                qInfo().noquote() << "REFRESH" << scenario << "scopes" << scopes << "debounce_ms" << debounce
+                                  << "execution_ms" << elapsed << "heartbeat_max_gap_ms" << maxGap;
+                QVERIFY2(debounce >= RefreshSchedule::debounceMs, scenario);
+                if (benchmark) {
+                    QVERIFY2(elapsed < 100, scenario);
+                    QVERIFY2(maxGap < 100, scenario);
+                }
+            }
+            QCOMPARE(std::count_if(metrics.begin(), metrics.end(), [&](const auto &row) {
+                return row.at(0).toInt() == id;
+            }), 1);
+            metrics.clear();
+        };
+
+        metrics.clear();
+        QVERIFY(write(primary, 2, "one changed file\n"));
+        expect("single-file", primaryId, Worktree, Head | Refs | Index);
+        QVERIFY(hasFile(false, 2));
+
+        QVERIFY(write(primary, 2, "original tracked content\n"));
+        QTest::qWait(30);
+        QVERIFY(write(primary, 3, "newest burst entry\n"));
+        expect("burst-across-directories", primaryId, Worktree, Head | Refs | Index);
+        QVERIFY(!hasFile(false, 2));
+        QVERIFY(hasFile(false, 3));
+
+        QVERIFY(fixtureGit(primary, {"add", relative(3)}));
+        expect("index-only", primaryId, Index, Worktree);
+        QVERIFY(hasFile(true, 3));
+        QVERIFY(!hasFile(false, 3));
+
+        QVERIFY(fixtureGit(primary, {"update-ref", "refs/heads/extra", "HEAD"}));
+        expect("shared-ref", primaryId, Refs, Worktree | Index);
+        const auto refs = view.sidebarRows();
+        QVERIFY(std::any_of(refs.begin(), refs.end(), [](const QVariant &row) {
+            return row.toMap().value("label").toString() == "extra";
+        }));
+
+        QVERIFY(fixtureGit(primary, {"symbolic-ref", "HEAD", "refs/heads/extra"}));
+        expect("head-only", primaryId, Head, Worktree | Index | Refs);
+        QCOMPARE(view.headName(), QString("extra"));
+
+        QVERIFY(fixtureGit(primary, {"commit", "-m", "Refresh completed write"}, nullptr, 978307300));
+        view.gitWriteCompleted(primaryId, Head | Refs | Index);
+        expect("git-write-completion", primaryId, Head | Refs | Index);
+        QVERIFY(view.stagedFiles().isEmpty());
+
+        view.activateRepository(linkedId);
+        QVERIFY(write(linked, 4, "linked working tree edit\n"));
+        expect("linked-worktree-file", linkedId, Worktree, Index | Head | Refs);
+        QVERIFY(hasFile(false, 4));
+        QVERIFY(fixtureGit(linked, {"add", relative(4)}));
+        expect("linked-worktree-index", linkedId, Index, Worktree);
+        QVERIFY(hasFile(true, 4));
     }
 
     void graphLanes_data()

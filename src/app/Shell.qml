@@ -12,6 +12,10 @@ Rectangle {
     property var sidebarRows: []
     property int activeRepository: 0
     property bool sidebarVisible: false
+    property var stagedFiles: []
+    property var unstagedFiles: []
+    property string workingStatusState
+    property bool showingChanges: false
     property var graphModel
     property var searchModel
     property bool searchActive: false
@@ -252,6 +256,7 @@ Rectangle {
                 id: liveSidebar
                 objectName: "liveRepositorySidebar"
                 anchors.top: parent.top
+                anchors.topMargin: 44
                 anchors.bottom: parent.bottom
                 width: 215
                 visible: !shell.designPreview && shell.sidebarVisible
@@ -259,11 +264,45 @@ Rectangle {
                 rows: shell.sidebarRows
             }
 
+            Row {
+                height: 44
+                spacing: 8
+                anchors.left: parent.left
+                anchors.leftMargin: theme.gutter
+                visible: !shell.designPreview && shell.repositoryPath !== ""
+                ShellButton {
+                    theme: theme
+                    label: qsTr("History")
+                    selected: !shell.showingChanges
+                    onTriggered: shell.showingChanges = false
+                }
+                ShellButton {
+                    theme: theme
+                    objectName: "showWorkingChanges"
+                    label: qsTr("Changes")
+                    selected: shell.showingChanges
+                    onTriggered: shell.showingChanges = true
+                }
+            }
+
+            WorkingChanges {
+                objectName: "workingChanges"
+                anchors.fill: parent
+                anchors.topMargin: 44
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges
+                theme: theme
+                staged: shell.stagedFiles
+                unstaged: shell.unstagedFiles
+                stateName: shell.workingStatusState
+            }
+
             HistoryPage {
                 id: historyPage
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
-                visible: !shell.designPreview && shell.viewState !== "ready"
+                anchors.topMargin: 44
+                visible: !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
                     && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
                 graphModel: shell.graphModel || null
@@ -295,7 +334,7 @@ Rectangle {
 
             Column {
                 anchors.centerIn: parent
-                visible: !historyPage.visible
+                visible: !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
                 anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
                 width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap
