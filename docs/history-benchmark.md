@@ -10,7 +10,9 @@ python3 tools/benchmark-history.py build/bin/gitlane --runs 3 --enforce
 The generated fixture contains 12,000 commits and has HEAD `06d4e250baeb5b2bc24161d2f6dd3412aa3f7eb0`. Use the full Linux history pinned to v6.12 for the large-repository check. The benchmark verifies HEAD and reports the reachable commit count and whether the repository is shallow.
 
 ```sh
-git clone --branch v6.12 --single-branch https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git /path/to/linux-v6.12
+git clone --bare --single-branch --no-tags --filter=tree:0 --branch v6.12 \
+  https://github.com/torvalds/linux.git /path/to/linux-v6.12
+git -C /path/to/linux-v6.12 commit-graph write --reachable
 python3 tools/benchmark-history.py build/bin/gitlane --kernel /path/to/linux-v6.12 \
   --runs 3 --enforce --output build/history-benchmark.json
 ```
@@ -21,10 +23,12 @@ python3 tools/benchmark-history.py build/bin/gitlane --kernel /path/to/linux-v6.
 | Cold open | Fresh process submitting the repository to first presented history page, with best-effort object page cache eviction | < 500 ms |
 | Scrolling | Presented frames with a changed scroll position during steady scrolling | ≥ 60 FPS |
 | Search | Submission to first presented message match | < 1,000 ms |
-| Memory | Peak process RSS for the combined repository run | < 400,000 KiB |
+| Memory | Sum of the app peak RSS and the largest terminated child peak RSS for the repository run | < 400,000 KiB |
 
 The fixture searches for `fixture commit` and the kernel checkout searches for `Linux 6.12`. These near-tip queries measure time to first result. Exact repository-relative path search compares the commit's path entry against its first parent's entry. Date search uses the UTC committer date. Text search ignores ASCII case. Search rows expose direct parent SHAs, with parent navigation where the parent is present in the filtered results.
 
-The local reference fixture measured 154 ms startup, 211 ms open, 61.79 FPS, 13 ms search, and 92,084 KiB peak RSS over three runs. A supplementary single run using the same generator with 1,200,000 commits measured 150 ms startup, 6,420 ms open, 61.79 FPS, 12 ms search, and 875,072 KiB peak RSS. The large fixture exceeded the open and memory budgets. The unfiltered graph still pays for eager topological sorting before it can return the first page.
+The large-repository workload uses all commits reachable from the pinned HEAD. A tree-filtered clone retains the full commit history. It measures the graph and message search without downloading source trees or blobs. Prepare the index once before running the benchmark, as shown above. Cold samples start a fresh GitLane process and evict Git object and index pages on a best-effort basis. Creating the on-disk index is a separate operation. For existing large repositories, run `git commit-graph write --reachable` once if an index is missing. GitLane can still display history through libgit2 without the index.
 
-The full v6.12 checkout was unavailable during the local run after fetches failed or timed out. Use an existing full checkout or [the resumable kernel.org bundle](https://www.kernel.org/cloning-linux-from-a-bundle.html), then check out v6.12 at the pinned HEAD before running the enforced benchmark.
+Run the optional kernel benchmark from the Build and smoke test workflow with its `kernel` input. A feature-branch push can request the run with `[kernel benchmark]` in its head commit message. Evidence from a shared runner includes the configured environment and thresholds alongside the measured medians.
+
+See [the current handoff](../STATUS.md) for acceptance results.

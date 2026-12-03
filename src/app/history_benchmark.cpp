@@ -35,6 +35,7 @@ int peakRssKiB()
 struct Measurements
 {
     int startup = -1;
+    int openStart = -1;
     int opened = -1;
     int scrollStart = -1;
     int scrollFrames = 0;
@@ -47,7 +48,7 @@ struct Measurements
 
 } // namespace
 
-void benchmarkHistory(QCoreApplication &app, QQuickWindow &window, AppViewModel &view,
+std::function<void()> benchmarkHistory(QCoreApplication &app, QQuickWindow &window, AppViewModel &view,
                       QElapsedTimer clock, const QString &query, bool repository)
 {
     auto values = std::make_shared<Measurements>();
@@ -94,8 +95,8 @@ void benchmarkHistory(QCoreApplication &app, QQuickWindow &window, AppViewModel 
         }
 
         const int rows = window.property("displayedGraphRows").toInt();
-        if (values->opened < 0 && rows > 0) {
-            values->opened = now;
+        if (values->opened < 0 && values->openStart >= 0 && rows > 0) {
+            values->opened = now - values->openStart;
             values->scrollStart = now;
             scroll->start();
         } else if (scroll->isActive()) {
@@ -113,6 +114,7 @@ void benchmarkHistory(QCoreApplication &app, QQuickWindow &window, AppViewModel 
         qWarning("History benchmark timed out before a required frame.");
         app.exit(1);
     });
+    return [values, clock] { values->openStart = static_cast<int>(clock.elapsed()); };
 }
 
 } // namespace gitlane

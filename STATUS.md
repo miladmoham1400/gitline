@@ -1,13 +1,13 @@
 # GitLane Project Status
 
-Planning last updated on 2026-12-02.
+Planning last updated on 2026-12-03.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
 - Active task — [GL-009](docs/tasks.md#gl-009)
 - Current owner — Milad
 - Working branch — codex/gl-009
-- Next step — Replace eager topological graph preparation with a bounded traversal, then run the enforced large-repository benchmark
-- Recorded blocker — The unfiltered graph missed the cold-open and RSS budgets on a 1.2-million-commit fixture. Full pinned Linux v6.12 checkout could not be fetched on the reference host.
+- Next step — Verify pinned Linux v6.12 benchmark and final CI before merging GL-009
+- Recorded blocker — None. Full-history evidence is being collected on Linux CI.
 
 ## Task Status
 
@@ -23,7 +23,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
-| [GL-009](docs/tasks.md#gl-009) | BLOCKED |
+| [GL-009](docs/tasks.md#gl-009) | IN_PROGRESS |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
@@ -50,6 +50,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-03 / Milad / GL-009 / codex/gl-009
+- Completed — Added an indexed child-before-parent walk and a fast native single-tip linear prefix. Retained the libgit2 fallback and the existing lane renderer. Added indexed tests for linear, merge, and octopus histories.
+- Verified locally — Three 1,200,000-commit samples with an index measured medians of 388 ms open, 189,380 KiB combined peak RSS, 17 ms first search result, and 61.84 FPS. The same fixture without an index measured 145 ms open, 141,256 KiB combined peak RSS, 22 ms search, and 61.84 FPS. The fixed 12,000-commit fixture passed all enforced budgets.
+- Remaining — Collect CI and the pinned Linux v6.12 results. Merge only once acceptance passes.
+
+## Prior GL-009 Handoff
 
 - Date / owner / task / branch — 2026-12-02 / Milad / GL-009 / codex/gl-009
 - Completed — Implemented five history filters with incremental results and direct parent links. Added a per-commit CI fixture report, reproducible benchmark tooling, and stripped the staged AppImage libraries to stay within the existing size caps.

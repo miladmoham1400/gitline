@@ -71,10 +71,11 @@ int main(int argc, char *argv[])
     if (options.isSet(compact))
         window->resize(760, 620);
 
+    std::function<void()> recordRepositorySubmission;
     if (options.isSet(benchmark)) {
         if (options.isSet(smoke) || options.isSet(preview) || options.isSet(capture))
             options.showHelp(EXIT_FAILURE);
-        gitlane::benchmarkHistory(app, *window, viewModel, startupClock, options.value(benchmarkQuery),
+        recordRepositorySubmission = gitlane::benchmarkHistory(app, *window, viewModel, startupClock, options.value(benchmarkQuery),
                                   options.isSet(repository));
     } else if (options.isSet(smoke)) {
         const auto verify = [&] {
@@ -101,8 +102,11 @@ int main(int argc, char *argv[])
         });
     }
 
-    if (!options.isSet(preview))
+    if (!options.isSet(preview)) {
+        if (recordRepositorySubmission)
+            recordRepositorySubmission();
         viewModel.initialize(options.values(repository), options.value(gitExecutable));
+    }
 
     return app.exec();
 }

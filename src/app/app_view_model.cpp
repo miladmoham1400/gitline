@@ -120,7 +120,10 @@ private:
 core::GraphWalk::NextCommit indexedGraphOrder(const core::RepositorySnapshot &snapshot,
                                              const QString &override)
 {
-    const QDir objects(QString::fromStdString(snapshot.commonDirectory) + QStringLiteral("/objects/info"));
+    const QDir common(QString::fromStdString(snapshot.commonDirectory));
+    if (common.exists(QStringLiteral("shallow")) || common.exists(QStringLiteral("info/grafts")))
+        return {};
+    const QDir objects(common.filePath(QStringLiteral("objects/info")));
     if (!objects.exists(QStringLiteral("commit-graph")) &&
         !objects.exists(QStringLiteral("commit-graphs/commit-graph-chain")))
         return {};

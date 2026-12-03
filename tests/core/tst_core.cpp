@@ -565,6 +565,17 @@ private slots:
             }
             QCOMPARE(serialized, golden);
         }
+
+        QVERIFY(fixtureGit(root.path(), {"commit-graph", "write", "--reachable"}));
+        QByteArray ordered;
+        QVERIFY(fixtureGit(root.path(), {"rev-list", "--date-order", "HEAD"}, &ordered));
+        gitlane::AppViewModel indexed;
+        indexed.initialize({root.path()}, QStandardPaths::findExecutable(QStringLiteral("git")));
+        QTRY_COMPARE(indexed.graphModel()->rowCount(), static_cast<int>(ordered.split('\n').size()));
+        const auto ids = ordered.split('\n');
+        for (int i = 0; i < ids.size(); ++i)
+            QCOMPARE(indexed.graphModel()->index(i, 0).data(gitlane::GraphListModel::CommitId).toByteArray(),
+                     ids.at(i));
     }
 
 };
