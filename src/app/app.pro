@@ -10,6 +10,6 @@ include(graph_lane_item.pri)
 CONFIG -= app_bundle
 DESTDIR = ../../bin
 
-HEADERS += app_view_model.h repo_session.h
-SOURCES += main.cpp app_view_model.cpp
-RESOURCES += app.qrc
+HEADERS += app_view_model.h repo_session.h history_benchmark.h
+SOURCES += main.cpp app_view_model.cpp history_benchmark.cpp
+RESOURCES += app.qrc history_benchmark.cpp

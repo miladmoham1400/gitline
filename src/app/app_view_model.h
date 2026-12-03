@@ -10,6 +10,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <atomic>
 #include <vector>
 
 namespace gitlane {
@@ -31,6 +32,10 @@ class AppViewModel final : public QObject
     Q_PROPERTY(int activeRepository READ activeRepository NOTIFY startupChanged)
     Q_PROPERTY(bool sidebarVisible READ sidebarVisible NOTIFY startupChanged)
     Q_PROPERTY(QAbstractItemModel *graphModel READ graphModel CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *searchModel READ searchModel CONSTANT)
+    Q_PROPERTY(bool searchActive READ searchActive NOTIFY searchChanged)
+    Q_PROPERTY(bool searchPending READ searchPending NOTIFY searchChanged)
+    Q_PROPERTY(QString searchError READ searchError NOTIFY searchChanged)
     Q_PROPERTY(QAbstractItemModel *changedFiles READ changedFiles CONSTANT)
     Q_PROPERTY(QObject *diffModel READ diffModel CONSTANT)
     Q_PROPERTY(int selectedGraphRow READ selectedGraphRow NOTIFY selectionChanged)
@@ -57,6 +62,8 @@ public:
     Q_INVOKABLE void showNewerGraphPage();
     Q_INVOKABLE void showOlderGraphPage();
     Q_INVOKABLE void selectGraphRow(int row);
+    Q_INVOKABLE void searchHistory(int field, const QString &text);
+    Q_INVOKABLE void clearSearch();
     Q_INVOKABLE void toggleChangedFolder(int row);
     Q_INVOKABLE void openChangedFile(int row);
 
@@ -68,6 +75,10 @@ public:
     QString operationName() const;
     QVariantList repositoryTabs() const;
     QVariantList sidebarRows() const;
+    QAbstractItemModel *searchModel() { return &searchModel_; }
+    bool searchActive() const { return searchActive_; }
+    bool searchPending() const { return searchPending_; }
+    QString searchError() const { return searchError_; }
     QAbstractItemModel *graphModel() { return &graphModel_; }
     QAbstractItemModel *changedFiles() { return &changedFiles_; }
     DiffModel *diffModel() { return &diff_; }
@@ -91,6 +102,7 @@ signals:
     void startupChanged();
     void tabsChanged();
     void graphChanged();
+    void searchChanged();
     void graphRowsChanged();
     void selectionChanged();
     void detailsChanged();
@@ -102,15 +114,22 @@ private:
     void refreshCommitDetails();
     void prefetchActiveGraph();
     void requestGraphPage(int id);
+    void scanSearch(unsigned int generation);
 
     QThread workerThread_;
     RepositoryWorker *worker_;
     std::vector<RepoSession> sessions_;
     GraphListModel graphModel_;
+    GraphListModel searchModel_;
+    std::atomic_uint searchGeneration_{0};
+    bool searchActive_ = false;
+    bool searchPending_ = false;
+    QString searchError_;
     ChangedFilesModel changedFiles_;
     DiffModel diff_;
     int activeId_ = 0;
     int nextId_ = 1;
+    QString graphGitExecutable_;
     bool gitProbeDone_ = false;
     bool gitAvailable_ = false;
 };

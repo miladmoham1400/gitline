@@ -1,5 +1,6 @@
 #include "app_view_model.h"
 #include "graph_lane_item.h"
+#include "history_benchmark.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -16,6 +17,8 @@
 
 int main(int argc, char *argv[])
 {
+    QElapsedTimer startupClock;
+    startupClock.start();
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("GitLane"));
     QCoreApplication::setOrganizationDomain(QStringLiteral("io.github.miladmoham1400"));
@@ -40,8 +43,11 @@ int main(int argc, char *argv[])
     const QCommandLineOption expectedGraphRows(QStringLiteral("expect-graph-rows"),
                                                QStringLiteral("Check displayed history rows in a smoke test."),
                                                QStringLiteral("count"));
+    const QCommandLineOption benchmark(QStringLiteral("benchmark"), QStringLiteral("Measure application frames and history."));
+    const QCommandLineOption benchmarkQuery(QStringLiteral("benchmark-query"), QStringLiteral("Search term for the history benchmark."),
+                                             QStringLiteral("text"), QStringLiteral("fixture"));
     options.addOptions({smoke, preview, light, compact, staging, capture, repository,
-                        gitExecutable, expectedHead, missingGit, expectedGraphRows});
+                        gitExecutable, expectedHead, missingGit, expectedGraphRows, benchmark, benchmarkQuery});
     options.process(app);
     if (options.isSet(capture) && (!options.isSet(preview) || options.isSet(smoke)))
         options.showHelp(EXIT_FAILURE);
@@ -65,7 +71,13 @@ int main(int argc, char *argv[])
     if (options.isSet(compact))
         window->resize(760, 620);
 
-    if (options.isSet(smoke)) {
+    std::function<void()> recordRepositorySubmission;
+    if (options.isSet(benchmark)) {
+        if (options.isSet(smoke) || options.isSet(preview) || options.isSet(capture))
+            options.showHelp(EXIT_FAILURE);
+        recordRepositorySubmission = gitlane::benchmarkHistory(app, *window, viewModel, startupClock, options.value(benchmarkQuery),
+                                  options.isSet(repository));
+    } else if (options.isSet(smoke)) {
         const auto verify = [&] {
             if (!options.isSet(preview) && !viewModel.startupDone())
                 return;
@@ -90,8 +102,11 @@ int main(int argc, char *argv[])
         });
     }
 
-    if (!options.isSet(preview))
+    if (!options.isSet(preview)) {
+        if (recordRepositorySubmission)
+            recordRepositorySubmission();
         viewModel.initialize(options.values(repository), options.value(gitExecutable));
+    }
 
     return app.exec();
 }

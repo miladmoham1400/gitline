@@ -9,6 +9,8 @@ Window {
     title: qsTr("GitLane")
 
     readonly property alias backendVersion: shell.backendVersion
+    function benchmarkScroll(offset) { shell.benchmarkScroll(offset) }
+
     readonly property alias displayedGraphRows: shell.displayedGraphRows
     readonly property alias displayedHead: shell.displayedHead
     readonly property alias gitUnavailableShown: shell.gitUnavailableShown
@@ -31,6 +33,12 @@ Window {
         activeRepository: appViewModel.activeRepository
         sidebarVisible: appViewModel.sidebarVisible
         graphModel: appViewModel.graphModel
+        searchModel: appViewModel.searchModel
+        searchActive: appViewModel.searchActive
+        searchPending: appViewModel.searchPending
+        searchError: appViewModel.searchError
+        onSearchRequested: appViewModel.searchHistory(field, text)
+        onClearSearchRequested: appViewModel.clearSearch()
         changedFiles: appViewModel.changedFiles
         diffModel: appViewModel.diffModel
         commitDetails: appViewModel.commitDetails

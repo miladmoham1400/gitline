@@ -3,6 +3,7 @@
 #include "commit_details.h"
 #include "commit_graph.h"
 
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -33,22 +34,61 @@ void GraphListModel::setPage(std::shared_ptr<const core::GraphPage> page)
     endResetModel();
 }
 
+void GraphListModel::resetResults()
+{
+    beginResetModel();
+    results_.clear();
+    resultCount_ = 0;
+    endResetModel();
+}
+
+void GraphListModel::appendResults(std::shared_ptr<const core::GraphPage> page)
+{
+    if (page->rows.empty())
+        return;
+
+    const auto count = static_cast<int>(page->rows.size());
+    beginInsertRows({}, resultCount_, resultCount_ + count - 1);
+    results_.push_back(std::move(page));
+    resultCount_ += count;
+    endInsertRows();
+}
+
+const core::GraphRow *GraphListModel::rowAt(int row) const
+{
+    if (row < 0 || row >= rowCount())
+        return nullptr;
+    if (page_)
+        return &page_->rows[static_cast<std::size_t>(row)];
+
+    const auto position = static_cast<std::size_t>(row);
+    const auto next = std::upper_bound(results_.begin(), results_.end(), position,
+        [](auto offset, const auto &page) { return offset < page->offset; });
+    const auto &page = *std::prev(next);
+    return &page->rows[position - page->offset];
+}
+
+QString GraphListModel::commitAt(int row) const
+{
+    const auto *item = rowAt(row);
+    return item ? QString::fromLatin1(item->id.c_str()) : QString();
+}
+
 int GraphListModel::indexForCommit(const QString &id) const
 {
-    if (!page_ || id.isEmpty())
+    if (id.isEmpty())
         return -1;
-
     const auto desired = id.toLatin1().toStdString();
-    for (std::size_t i = 0; i < page_->rows.size(); ++i) {
-        if (page_->rows[i].id == desired)
-            return static_cast<int>(i);
+    for (int i = 0; i < rowCount(); ++i) {
+        if (rowAt(i)->id == desired)
+            return i;
     }
     return -1;
 }
 
 int GraphListModel::rowCount(const QModelIndex &parent) const
 {
-    return !parent.isValid() && page_ ? static_cast<int>(page_->rows.size()) : 0;
+    return parent.isValid() ? 0 : page_ ? static_cast<int>(page_->rows.size()) : resultCount_;
 }
 
 QVariant GraphListModel::data(const QModelIndex &index, int role) const
@@ -56,7 +96,7 @@ QVariant GraphListModel::data(const QModelIndex &index, int role) const
     if (!index.isValid() || index.row() < 0 || index.row() >= rowCount())
         return {};
 
-    const auto &row = page_->rows[static_cast<std::size_t>(index.row())];
+    const auto &row = *rowAt(index.row());
     switch (role) {
     case CommitId: return QString::fromLatin1(row.id.c_str());
     case Summary: return QString::fromUtf8(row.summary.c_str());
@@ -64,6 +104,12 @@ QVariant GraphListModel::data(const QModelIndex &index, int role) const
     case Incoming: return row.incoming;
     case Through: return laneValues(row.through);
     case Parents: return laneValues(row.parentLanes);
+    case Ancestry: {
+        QStringList parents;
+        for (const auto &parent : row.ancestry)
+            parents.append(QString::fromLatin1(parent.c_str()));
+        return parents;
+    }
     case Decorations: {
         QVariantList refs;
         for (const auto &ref : row.refs) {
@@ -81,7 +127,7 @@ QVariant GraphListModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> GraphListModel::roleNames() const
 {
     return {{CommitId, "commitId"}, {Summary, "summary"}, {Lane, "commitLane"}, {Incoming, "incomingLane"},
-            {Through, "throughLanes"}, {Parents, "parentLanes"}, {Decorations, "decorations"}};
+            {Through, "throughLanes"}, {Parents, "parentLanes"}, {Decorations, "decorations"}, {Ancestry, "ancestry"}};
 }
 
 void ChangedFilesModel::setDetails(std::shared_ptr<const core::CommitDetails> details)

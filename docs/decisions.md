@@ -29,3 +29,6 @@
 ## GL-010 Refresh Decision
 
 - **GL-010 status refresh.** File-system notifications use a separate 150 ms debounce. The refresh operation, including the UI update, must finish in under 100 ms under the test conditions defined in [GL-010](tasks.md#gl-010).
+
+
+**History traversal revision (2026-12-03, GL-009).** Use system Git's indexed `rev-list --date-order` to supply commit IDs when a repository already has a commit-graph index. This keeps parents below children and avoids preparing the entire ancestry before the first page. Git runs on the repository worker with bounded output and network access disabled. Keep libgit2 for commit data, search, and the fallback if the index or Git is unavailable, or the indexed command fails before yielding results. GitLane does not install Git or write the index while opening a repository. An unindexed, multi-tip or deeply diverged repository can still take longer to open.

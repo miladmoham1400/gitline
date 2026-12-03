@@ -1,12 +1,12 @@
 # GitLane Project Status
 
-Planning last updated on 2026-12-02.
+Planning last updated on 2026-12-03.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
 - Active task — None
-- Current owner — Unassigned
-- Working branch — Unassigned
-- Next step — Create a task branch from updated main and claim [GL-009](docs/tasks.md#gl-009)
+- Current owner — None
+- Working branch — main
+- Next step — Create the GL-010 branch from updated main and start the scoped refresh task.
 - Recorded blocker — None
 
 ## Task Status
@@ -23,7 +23,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-006](docs/tasks.md#gl-006) | DONE |
 | [GL-007](docs/tasks.md#gl-007) | DONE |
 | [GL-008](docs/tasks.md#gl-008) | DONE |
-| [GL-009](docs/tasks.md#gl-009) | TODO |
+| [GL-009](docs/tasks.md#gl-009) | DONE |
 | [GL-010](docs/tasks.md#gl-010) | TODO |
 | [GL-011](docs/tasks.md#gl-011) | TODO |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
@@ -50,6 +50,15 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-03 / Milad / GL-009 / codex/gl-009
+- Completed — Added an indexed child-before-parent walk and a fast native single-tip linear prefix. Retained the libgit2 fallback and the existing lane renderer. Added indexed tests for linear, merge, and octopus histories.
+- Verified locally — Three 1,200,000-commit samples with an index measured medians of 388 ms open, 189,380 KiB combined peak RSS, 17 ms first search result, and 61.84 FPS. The same fixture without an index measured 145 ms open, 141,256 KiB combined peak RSS, 22 ms search, and 61.84 FPS. The fixed 12,000-commit fixture passed all enforced budgets.
+- Verified in CI — [Run 47045692778](https://github.com/miladmoham1400/gitline/actions/runs/47045692778) benchmarked Linux v6.12 at `adc218676eef25575469234709c2d87185ca223a` with 1,311,256 commits and a complete commit history. The indexed workload passed all budgets: 454 ms cold open, 61.84 FPS, 13 ms first search result, and 202,812 KiB combined peak RSS. Standalone startup was 46 ms. The earlier [run 47045402528](https://github.com/miladmoham1400/gitline/actions/runs/47045402528) passed Linux, Windows, and macOS.
+- Package — Local AppImage smoke passed at 23,009,784 bytes downloaded and 60,834,200 bytes extracted, within the existing caps.
+- Next step — Start [GL-010](docs/tasks.md#gl-010) from updated main on a new branch. No GL-010 implementation began in this turn.
+
+## Previous Handoff
 
 - Date / owner / task / branch — 2026-12-02 / Milad / GL-008 / codex/gl-008
 - Completed — Opened per-file commit comparisons from the changed-files tree. Added inline and side-by-side layouts, word highlighting, syntax coloring, and three whitespace modes. Binary and oversized previews show blob IDs and sizes. Supported images are decoded under byte and pixel limits off the UI thread.

@@ -3,6 +3,9 @@
 #include "git_reader.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +13,16 @@
 namespace gitlane::core {
 
 inline constexpr std::size_t graphPageSize = 2048;
+
+enum class SearchField { Message, Author, Sha, Path, Date };
+
+struct SearchQuery
+{
+    SearchField field = SearchField::Message;
+    std::string text;
+    std::int64_t start = 0;
+    std::int64_t end = 0;
+};
 
 enum class DecorationKind { Head, Local, Remote, Tag, Stash };
 
@@ -29,6 +42,7 @@ struct GraphRow
     // Targets are in Git parent order. The first target carries the first-parent edge.
     std::vector<std::size_t> parentLanes;
     std::vector<CommitDecoration> refs;
+    std::vector<std::string> ancestry;
 };
 
 struct GraphPage
@@ -51,10 +65,15 @@ struct GraphWindow
 class GraphWalk
 {
 public:
-    explicit GraphWalk(const RepositorySnapshot &snapshot);
+    explicit GraphWalk(const RepositorySnapshot &snapshot, std::optional<SearchQuery> search = {});
     ~GraphWalk();
 
-    std::shared_ptr<const GraphPage> nextPage(std::size_t maxRows = graphPageSize);
+    // An indexed external walk can supply the same child-before-parent stream.
+    // Returns 1 for an ID, 0 at end, or -1 on failure.
+    using NextCommit = std::function<int(std::string &)>;
+    void useIndexedOrder(NextCommit next);
+
+    std::shared_ptr<const GraphPage> nextPage(std::size_t maxRows = graphPageSize, std::size_t scanLimit = 0);
 
 private:
     struct State;

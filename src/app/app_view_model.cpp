@@ -9,9 +9,13 @@
 #include "repo_settings.h"
 
 #include <QDateTime>
+#include <QTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QProcess>
+#include <QSet>
+#include <QStandardPaths>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -35,12 +39,108 @@ QString pathFromSnapshot(const RepoSession &session)
         : session.requestedPath;
 }
 
+// Each request returns at most one page. No subprocess keeps accumulating rows
+// or memory while a tab sits idle.
+class IndexedGraphOrder
+{
+public:
+    IndexedGraphOrder(const core::RepositorySnapshot &snapshot, QString executable)
+        : executable_(std::move(executable)), gitDirectory_(QString::fromStdString(snapshot.gitDirectory))
+    {
+        QSet<QByteArray> tips;
+        tips.insert(QByteArray::fromStdString(snapshot.head.id));
+        for (const auto &ref : snapshot.refs)
+            tips.insert(QByteArray::fromStdString(ref.id));
+        tips.remove(QByteArray{});
+        auto sorted = tips.values();
+        std::sort(sorted.begin(), sorted.end());
+        for (const auto &tip : sorted)
+            input_ += tip + '\n';
+    }
+
+    int next(std::string &id)
+    {
+        if (cursor_ == rows_.size()) {
+            if (finished_ || input_.isEmpty())
+                return 0;
+            if (!loadPage())
+                return -1;
+        }
+        if (rows_.isEmpty())
+            return 0;
+        id = rows_.at(cursor_++).toStdString();
+        return 1;
+    }
+
+private:
+    bool loadPage()
+    {
+        QProcess git;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("GIT_NO_LAZY_FETCH"), QStringLiteral("1"));
+        environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        git.setProcessEnvironment(environment);
+        git.setStandardErrorFile(QProcess::nullDevice());
+        git.start(executable_, {QStringLiteral("--no-replace-objects"),
+                               QStringLiteral("--git-dir=%1").arg(gitDirectory_),
+                               QStringLiteral("-c"), QStringLiteral("protocol.allow=never"),
+                               QStringLiteral("-c"), QStringLiteral("core.commitGraph=true"),
+                               QStringLiteral("rev-list"), QStringLiteral("--date-order"),
+                               QStringLiteral("--max-count=%1").arg(core::graphPageSize),
+                               QStringLiteral("--skip=%1").arg(offset_), QStringLiteral("--stdin")});
+        if (!git.waitForStarted(1000))
+            return false;
+        git.write(input_);
+        git.closeWriteChannel();
+        if (!git.waitForFinished(15000)) {
+            git.kill();
+            git.waitForFinished(1000);
+            return false;
+        }
+        if (git.exitStatus() != QProcess::NormalExit || git.exitCode() != 0)
+            return false;
+        rows_ = git.readAllStandardOutput().split('\n');
+        if (!rows_.isEmpty() && rows_.last().isEmpty())
+            rows_.removeLast();
+        cursor_ = 0;
+        offset_ += rows_.size();
+        finished_ = static_cast<std::size_t>(rows_.size()) < core::graphPageSize;
+        return true;
+    }
+
+    QString executable_;
+    QString gitDirectory_;
+    QByteArray input_;
+    QList<QByteArray> rows_;
+    int cursor_ = 0;
+    qulonglong offset_ = 0;
+    bool finished_ = false;
+};
+
+core::GraphWalk::NextCommit indexedGraphOrder(const core::RepositorySnapshot &snapshot,
+                                             const QString &override)
+{
+    const QDir common(QString::fromStdString(snapshot.commonDirectory));
+    if (common.exists(QStringLiteral("shallow")) || common.exists(QStringLiteral("info/grafts")))
+        return {};
+    const QDir objects(common.filePath(QStringLiteral("objects/info")));
+    if (!objects.exists(QStringLiteral("commit-graph")) &&
+        !objects.exists(QStringLiteral("commit-graphs/commit-graph-chain")))
+        return {};
+    const auto executable = override.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("git")) : override;
+    if (executable.isEmpty())
+        return {};
+    auto order = std::make_shared<IndexedGraphOrder>(snapshot, executable);
+    return [order](std::string &id) { return order->next(id); };
+}
+
 } // namespace
 
 class RepositoryWorker : public QObject
 {
 public:
     std::unordered_map<int, std::unique_ptr<core::GraphWalk>> walks;
+    std::unique_ptr<core::GraphWalk> search;
 };
 
 AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker), diff_(worker_)
@@ -67,6 +167,7 @@ QString AppViewModel::backendVersion() const
 
 void AppViewModel::initialize(const QStringList &repositoryPaths, const QString &gitOverride)
 {
+    graphGitExecutable_ = gitOverride.isEmpty() ? configuredGitExecutable() : gitOverride;
     for (const auto &path : repositoryPaths)
         openRepository(path);
 
@@ -111,6 +212,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    clearSearch();
     diff_.clear();
     emit tabsChanged();
     emit startupChanged();
@@ -156,6 +258,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    clearSearch();
     diff_.clear();
     emit startupChanged();
     refreshGraphModel();
@@ -181,6 +284,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        clearSearch();
         diff_.clear();
         refreshGraphModel();
         refreshCommitDetails();
@@ -404,12 +508,15 @@ void AppViewModel::requestGraphPage(int id)
         return;
 
     session->graphPending = true;
-    QMetaObject::invokeMethod(worker_, [this, snapshot, id] {
+    QMetaObject::invokeMethod(worker_, [this, snapshot, id, executable = graphGitExecutable_] {
         if (QThread::currentThread()->isInterruptionRequested())
             return;
         auto &walk = worker_->walks[id];
-        if (!walk)
+        if (!walk) {
             walk = std::make_unique<core::GraphWalk>(*snapshot);
+            if (auto order = indexedGraphOrder(*snapshot, executable))
+                walk->useIndexedOrder(std::move(order));
+        }
         const auto page = walk->nextPage();
         if (page->complete || page->failed)
             worker_->walks.erase(id);
@@ -474,7 +581,7 @@ void AppViewModel::refreshCommitDetails()
 
 int AppViewModel::selectedGraphRow() const
 {
-    return graphModel_.indexForCommit(selectedCommit());
+    return (searchActive_ ? searchModel_ : graphModel_).indexForCommit(selectedCommit());
 }
 
 QString AppViewModel::selectedCommit() const
@@ -531,13 +638,12 @@ void AppViewModel::openChangedFile(int row)
 
 void AppViewModel::selectGraphRow(int row)
 {
-    const auto *page = activeGraphPage();
-    if (!page || row < 0 || static_cast<std::size_t>(row) >= page->rows.size())
+    const auto id = (searchActive_ ? searchModel_ : graphModel_).commitAt(row);
+    if (id.isEmpty())
         return;
 
     auto session = findSession(sessions_, activeId_);
-    const auto commit = page->rows[static_cast<std::size_t>(row)].id;
-    const auto id = QString::fromLatin1(commit.c_str());
+    const auto commit = id.toLatin1().toStdString();
     if (session->selectedCommit == id)
         return;
 
@@ -566,6 +672,104 @@ void AppViewModel::selectGraphRow(int row)
 
     emit selectionChanged();
     refreshCommitDetails();
+}
+
+
+void AppViewModel::clearSearch()
+{
+    if (!searchActive_)
+        return;
+
+    const auto generation = ++searchGeneration_;
+    QMetaObject::invokeMethod(worker_, [this, generation] {
+        if (searchGeneration_.load() == generation)
+            worker_->search.reset();
+    }, Qt::QueuedConnection);
+    searchActive_ = false;
+    searchPending_ = false;
+    searchError_.clear();
+    searchModel_.resetResults();
+    emit searchChanged();
+    emit selectionChanged();
+}
+
+void AppViewModel::searchHistory(int field, const QString &text)
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot || field < 0 || field > 4)
+        return;
+
+    const auto term = text.trimmed();
+    if (term.isEmpty()) {
+        clearSearch();
+        return;
+    }
+
+    const auto snapshot = session->snapshot;
+    const auto generation = ++searchGeneration_;
+    searchActive_ = true;
+    searchPending_ = false;
+    searchError_.clear();
+    searchModel_.resetResults();
+    core::SearchQuery query{static_cast<core::SearchField>(field), term.toUtf8().toStdString()};
+    if (query.field == core::SearchField::Path)
+        query.text = QDir::cleanPath(QDir::fromNativeSeparators(term)).toUtf8().toStdString();
+    if (query.field == core::SearchField::Date) {
+        const auto parts = term.split(QStringLiteral(".."));
+        const auto start = QDate::fromString(parts.first(), Qt::ISODate);
+        const auto end = QDate::fromString(parts.last(), Qt::ISODate);
+        if (parts.size() > 2 || !start.isValid() || !end.isValid() || start > end) {
+            searchError_ = tr("Enter YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD.");
+        } else {
+            query.start = QDateTime(start, QTime(0, 0), Qt::UTC).toSecsSinceEpoch();
+            query.end = QDateTime(end.addDays(1), QTime(0, 0), Qt::UTC).toSecsSinceEpoch();
+        }
+    }
+
+    searchPending_ = searchError_.isEmpty();
+    QMetaObject::invokeMethod(worker_, [this, snapshot, query, generation, valid = searchPending_] {
+        if (searchGeneration_.load() != generation || QThread::currentThread()->isInterruptionRequested())
+            return;
+        worker_->search.reset();
+        if (valid) {
+            worker_->search = std::make_unique<core::GraphWalk>(*snapshot, query);
+            scanSearch(generation);
+        }
+    }, Qt::QueuedConnection);
+    emit searchChanged();
+    emit selectionChanged();
+}
+
+void AppViewModel::scanSearch(unsigned int generation)
+{
+    if (searchGeneration_.load() != generation || QThread::currentThread()->isInterruptionRequested())
+        return;
+
+    const auto page = worker_->search->nextPage(96, 512);
+    if (page->complete || page->failed)
+        worker_->search.reset();
+
+    if (page->rows.empty() && !page->complete && !page->failed) {
+        QTimer::singleShot(0, worker_, [this, generation] { scanSearch(generation); });
+        return;
+    }
+
+    QMetaObject::invokeMethod(this, [this, page, generation] {
+        if (searchGeneration_.load() != generation)
+            return;
+        searchModel_.appendResults(page);
+        searchPending_ = !page->complete && !page->failed;
+        if (page->failed)
+            searchError_ = tr("Some history could not be searched.");
+        emit searchChanged();
+        const auto selected = selectedCommit().toLatin1().toStdString();
+        if (!selected.empty() && std::any_of(page->rows.begin(), page->rows.end(), [&](const core::GraphRow &row) {
+                return row.id == selected;
+            }))
+            emit selectionChanged();
+        if (searchPending_)
+            QMetaObject::invokeMethod(worker_, [this, generation] { scanSearch(generation); }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 } // namespace gitlane

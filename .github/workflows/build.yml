@@ -3,6 +3,12 @@ name: Build and smoke test
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      kernel:
+        description: Benchmark full Linux v6.12 commit history
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,6 +103,35 @@ jobs:
           bin\gitlane-quick-test.exe -input ..\tests\quick || exit /b 1
           bin\gitlane.exe --smoke || exit /b 1
           python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
+
+      - name: Measure fixed history fixture
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xauth
+          xvfb-run -a -s '-screen 0 1280x800x24' env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+            python tools/benchmark-history.py build/bin/gitlane --runs 1 --output build/history-benchmark.json
+          cat build/history-benchmark.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure pinned Linux history
+        if: runner.os == 'Linux' && (inputs.kernel || contains(github.event.head_commit.message, '[kernel benchmark]'))
+        run: |
+          git clone --bare --single-branch --no-tags --filter=tree:0 --branch v6.12 \
+            https://github.com/torvalds/linux.git "$RUNNER_TEMP/linux-v6.12"
+          git -C "$RUNNER_TEMP/linux-v6.12" commit-graph write --reachable
+          xvfb-run -a -s '-screen 0 1280x800x24' env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software \
+            python tools/benchmark-history.py build/bin/gitlane --runs 3 --kernel "$RUNNER_TEMP/linux-v6.12" \
+              --output build/kernel-history-benchmark.json
+          cat build/kernel-history-benchmark.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store history benchmark
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitlane-history-benchmark
+          path: |
+            build/history-benchmark.json
+            build/kernel-history-benchmark.json
+          if-no-files-found: error
 
       - name: Build Linux test AppImage
         if: runner.os == 'Linux'
