@@ -13,6 +13,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QProcess>
+#include <QSet>
+#include <QStandardPaths>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -34,6 +37,98 @@ QString pathFromSnapshot(const RepoSession &session)
     return session.snapshot
         ? QDir::cleanPath(QString::fromUtf8(session.snapshot->directory.c_str()))
         : session.requestedPath;
+}
+
+// Each request returns at most one page. No subprocess keeps accumulating rows
+// or memory while a tab sits idle.
+class IndexedGraphOrder
+{
+public:
+    IndexedGraphOrder(const core::RepositorySnapshot &snapshot, QString executable)
+        : executable_(std::move(executable)), gitDirectory_(QString::fromStdString(snapshot.gitDirectory))
+    {
+        QSet<QByteArray> tips;
+        tips.insert(QByteArray::fromStdString(snapshot.head.id));
+        for (const auto &ref : snapshot.refs)
+            tips.insert(QByteArray::fromStdString(ref.id));
+        tips.remove(QByteArray{});
+        auto sorted = tips.values();
+        std::sort(sorted.begin(), sorted.end());
+        for (const auto &tip : sorted)
+            input_ += tip + '\n';
+    }
+
+    int next(std::string &id)
+    {
+        if (cursor_ == rows_.size()) {
+            if (finished_ || input_.isEmpty())
+                return 0;
+            if (!loadPage())
+                return -1;
+        }
+        if (rows_.isEmpty())
+            return 0;
+        id = rows_.at(cursor_++).toStdString();
+        return 1;
+    }
+
+private:
+    bool loadPage()
+    {
+        QProcess git;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("GIT_NO_LAZY_FETCH"), QStringLiteral("1"));
+        environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+        git.setProcessEnvironment(environment);
+        git.setStandardErrorFile(QProcess::nullDevice());
+        git.start(executable_, {QStringLiteral("--no-replace-objects"),
+                               QStringLiteral("--git-dir=%1").arg(gitDirectory_),
+                               QStringLiteral("-c"), QStringLiteral("protocol.allow=never"),
+                               QStringLiteral("-c"), QStringLiteral("core.commitGraph=true"),
+                               QStringLiteral("rev-list"), QStringLiteral("--date-order"),
+                               QStringLiteral("--max-count=%1").arg(core::graphPageSize),
+                               QStringLiteral("--skip=%1").arg(offset_), QStringLiteral("--stdin")});
+        if (!git.waitForStarted(1000))
+            return false;
+        git.write(input_);
+        git.closeWriteChannel();
+        if (!git.waitForFinished(15000)) {
+            git.kill();
+            git.waitForFinished(1000);
+            return false;
+        }
+        if (git.exitStatus() != QProcess::NormalExit || git.exitCode() != 0)
+            return false;
+        rows_ = git.readAllStandardOutput().split('\n');
+        if (!rows_.isEmpty() && rows_.last().isEmpty())
+            rows_.removeLast();
+        cursor_ = 0;
+        offset_ += rows_.size();
+        finished_ = static_cast<std::size_t>(rows_.size()) < core::graphPageSize;
+        return true;
+    }
+
+    QString executable_;
+    QString gitDirectory_;
+    QByteArray input_;
+    QList<QByteArray> rows_;
+    int cursor_ = 0;
+    qulonglong offset_ = 0;
+    bool finished_ = false;
+};
+
+core::GraphWalk::NextCommit indexedGraphOrder(const core::RepositorySnapshot &snapshot,
+                                             const QString &override)
+{
+    const QDir objects(QString::fromStdString(snapshot.commonDirectory) + QStringLiteral("/objects/info"));
+    if (!objects.exists(QStringLiteral("commit-graph")) &&
+        !objects.exists(QStringLiteral("commit-graphs/commit-graph-chain")))
+        return {};
+    const auto executable = override.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("git")) : override;
+    if (executable.isEmpty())
+        return {};
+    auto order = std::make_shared<IndexedGraphOrder>(snapshot, executable);
+    return [order](std::string &id) { return order->next(id); };
 }
 
 } // namespace
@@ -69,6 +164,7 @@ QString AppViewModel::backendVersion() const
 
 void AppViewModel::initialize(const QStringList &repositoryPaths, const QString &gitOverride)
 {
+    graphGitExecutable_ = gitOverride.isEmpty() ? configuredGitExecutable() : gitOverride;
     for (const auto &path : repositoryPaths)
         openRepository(path);
 
@@ -409,12 +505,15 @@ void AppViewModel::requestGraphPage(int id)
         return;
 
     session->graphPending = true;
-    QMetaObject::invokeMethod(worker_, [this, snapshot, id] {
+    QMetaObject::invokeMethod(worker_, [this, snapshot, id, executable = graphGitExecutable_] {
         if (QThread::currentThread()->isInterruptionRequested())
             return;
         auto &walk = worker_->walks[id];
-        if (!walk)
+        if (!walk) {
             walk = std::make_unique<core::GraphWalk>(*snapshot);
+            if (auto order = indexedGraphOrder(*snapshot, executable))
+                walk->useIndexedOrder(std::move(order));
+        }
         const auto page = walk->nextPage();
         if (page->complete || page->failed)
             worker_->walks.erase(id);

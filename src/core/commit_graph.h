@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <memory>
 #include <string>
@@ -66,6 +67,11 @@ class GraphWalk
 public:
     explicit GraphWalk(const RepositorySnapshot &snapshot, std::optional<SearchQuery> search = {});
     ~GraphWalk();
+
+    // An indexed external walk can supply the same child-before-parent stream.
+    // Returns 1 for an ID, 0 at end, or -1 on failure.
+    using NextCommit = std::function<int(std::string &)>;
+    void useIndexedOrder(NextCommit next);
 
     std::shared_ptr<const GraphPage> nextPage(std::size_t maxRows = graphPageSize, std::size_t scanLimit = 0);
 

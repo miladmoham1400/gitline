@@ -105,6 +105,39 @@ struct GraphWalk::State
     std::vector<std::string> lanes;
     std::optional<SearchQuery> search;
     std::size_t offset = 0;
+    NextCommit indexedOrder;
+    std::vector<std::string> tips;
+    std::optional<git_oid> linearTip;
+    std::size_t linearPrefix = 0;
+
+    int next(git_oid &oid)
+    {
+        if (indexedOrder) {
+            std::string id;
+            const auto result = indexedOrder(id);
+            if (result == 0)
+                return GIT_ITEROVER;
+            if (result > 0)
+                return git_oid_fromstr(&oid, id.c_str());
+            if (offset > 0)
+                return -1;
+            indexedOrder = {};
+        }
+        if (linearTip) {
+            oid = *linearTip;
+            return 0;
+        }
+        if (!revwalk) {
+            if (!startWalk())
+                return -1;
+            // A sole tip and its single-parent prefix always precede the rest.
+            // Resume the exact walk after those already emitted commits.
+            for (std::size_t i = 0; i < linearPrefix; ++i)
+                if (git_revwalk_next(&oid, revwalk.get()) != 0)
+                    return -1;
+        }
+        return git_revwalk_next(&oid, revwalk.get());
+    }
     bool complete = false;
     bool failed = false;
 
@@ -118,15 +151,6 @@ struct GraphWalk::State
             return false;
         repository.reset(rawRepository);
 
-        git_revwalk *rawWalk = nullptr;
-        if (git_revwalk_new(&rawWalk, repository.get()) != 0)
-            return false;
-        revwalk.reset(rawWalk);
-        // Sorting in libgit2 1.9 walks the entire ancestry before yielding any results.
-        if (!search && git_revwalk_sorting(revwalk.get(), GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME) != 0)
-            return false;
-
-        std::vector<std::string> tips;
         auto decorate = [&](const std::string &id, DecorationKind kind, const std::string &label) {
             if (id.empty())
                 return;
@@ -145,6 +169,22 @@ struct GraphWalk::State
             const auto head = std::find(tips.begin(), tips.end(), snapshot.head.id);
             std::rotate(head, std::next(head), tips.end());
         }
+        if (!search && tips.size() == 1) {
+            linearTip.emplace();
+            return git_oid_fromstr(&*linearTip, tips.front().c_str()) == 0;
+        }
+        return true;
+    }
+
+    bool startWalk()
+    {
+        git_revwalk *rawWalk = nullptr;
+        if (git_revwalk_new(&rawWalk, repository.get()) != 0)
+            return false;
+        revwalk.reset(rawWalk);
+        // Sorted libgit2 walks prepare the entire ancestry on their first step.
+        if (!search && git_revwalk_sorting(revwalk.get(), GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME) != 0)
+            return false;
         for (const auto &tip : tips) {
             git_oid oid{};
             if (git_oid_fromstr(&oid, tip.c_str()) != 0 || git_revwalk_push(revwalk.get(), &oid) != 0)
@@ -208,6 +248,12 @@ GraphWalk::GraphWalk(const RepositorySnapshot &snapshot, std::optional<SearchQue
 
 GraphWalk::~GraphWalk() = default;
 
+void GraphWalk::useIndexedOrder(NextCommit next)
+{
+    assert(state_->offset == 0 && !state_->search);
+    state_->indexedOrder = std::move(next);
+}
+
 std::shared_ptr<const GraphPage> GraphWalk::nextPage(std::size_t maxRows, std::size_t scanLimit)
 {
     assert(maxRows > 0);
@@ -216,7 +262,7 @@ std::shared_ptr<const GraphPage> GraphWalk::nextPage(std::size_t maxRows, std::s
     for (std::size_t scanned = 0; (!scanLimit || scanned < scanLimit) && !state_->complete && !state_->failed
          && page->rows.size() < maxRows; ++scanned) {
         git_oid oid{};
-        const int next = git_revwalk_next(&oid, state_->revwalk.get());
+        const int next = state_->next(oid);
         if (next != 0) {
             state_->complete = next == GIT_ITEROVER;
             state_->failed = !state_->complete;
@@ -229,6 +275,15 @@ std::shared_ptr<const GraphPage> GraphWalk::nextPage(std::size_t maxRows, std::s
             break;
         }
         const std::unique_ptr<git_commit, decltype(&git_commit_free)> commit(rawCommit, git_commit_free);
+        if (state_->linearTip) {
+            ++state_->linearPrefix;
+            const auto parents = git_commit_parentcount(commit.get());
+            state_->linearTip.reset();
+            if (parents == 1)
+                state_->linearTip = *git_commit_parent_id(commit.get(), 0);
+            else if (parents == 0)
+                state_->complete = true;
+        }
         if (state_->search && !matches(commit.get(), *state_->search))
             continue;
         auto row = state_->row(commit.get());

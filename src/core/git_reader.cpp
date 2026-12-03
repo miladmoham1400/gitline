@@ -136,6 +136,8 @@ std::shared_ptr<const RepositorySnapshot> readRepository(const std::string &utf8
 
     const char *workDirectory = git_repository_workdir(repository.get());
     snapshot->directory = workDirectory ? workDirectory : git_repository_path(repository.get());
+    snapshot->gitDirectory = git_repository_path(repository.get());
+    snapshot->commonDirectory = git_repository_commondir(repository.get());
     snapshot->operation = operation(repository.get());
     return snapshot;
 }

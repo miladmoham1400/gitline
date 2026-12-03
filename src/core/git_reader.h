@@ -31,6 +31,8 @@ struct GraphWindow;
 struct RepositorySnapshot
 {
     std::string directory;
+    std::string gitDirectory;
+    std::string commonDirectory;
     RepositoryHead head;
     std::vector<RepositoryRef> refs;
     RepositoryOperation operation = RepositoryOperation::None;

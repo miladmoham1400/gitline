@@ -22,8 +22,12 @@ int peakRssKiB()
 {
 #ifdef Q_OS_LINUX
     struct rusage usage {};
-    if (getrusage(RUSAGE_SELF, &usage) == 0)
-        return static_cast<int>(usage.ru_maxrss);
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        struct rusage children {};
+        getrusage(RUSAGE_CHILDREN, &children);
+        // Sum the individual peaks as a conservative bound on combined RSS.
+        return static_cast<int>(usage.ru_maxrss + children.ru_maxrss);
+    }
 #endif
     return 0;
 }

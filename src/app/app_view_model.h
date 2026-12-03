@@ -129,6 +129,7 @@ private:
     DiffModel diff_;
     int activeId_ = 0;
     int nextId_ = 1;
+    QString graphGitExecutable_;
     bool gitProbeDone_ = false;
     bool gitAvailable_ = false;
 };
