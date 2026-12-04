@@ -199,10 +199,11 @@ private slots:
             QFile file(root.filePath(name + ".release"));
             return file.open(QIODevice::WriteOnly);
         };
-        const auto sawState = [&](quint64 id, WriteState state) {
-            return std::any_of(states.begin(), states.end(), [=](const auto &row) {
-                return row[0].toULongLong() == id && row[1].template value<WriteState>() == state;
-            });
+        const auto sawState = [&](quint64 id, WriteState expected) {
+            for (const auto &row : states)
+                if (row.at(0).toULongLong() == id && row.at(1).value<WriteState>() == expected)
+                    return true;
+            return false;
         };
         const auto result = [&](quint64 id) {
             for (const auto &row : finished) {
