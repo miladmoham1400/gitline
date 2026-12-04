@@ -23,6 +23,17 @@ struct RepoSession
     bool graphPending = false;
     unsigned graphGeneration = 0;
     bool statusFailed = false;
+    bool amendCommit = false;
+    bool draftInitialized = false;
+    bool amendInitialized = false;
+    QString draft;
+    QString amendDraft;
+    QString writeFeedback;
+    bool writeError = false;
+    bool awaitingWriteRefresh = false;
+    quint64 changesWrite = 0;
+    bool writingCommit = false;
+    bool writingAmend = false;
     QString selectedCommit;
     bool detailsPending = false;
     std::shared_ptr<const core::CommitDetails> details;

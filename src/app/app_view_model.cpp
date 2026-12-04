@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
 #include <QMetaObject>
 #include <QProcess>
 #include <QSet>
@@ -153,6 +154,7 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
     connect(&writes_, &GitWriteQueue::recoveryInspected, this, &AppViewModel::recoveryInspected);
     connect(&writes_, &GitWriteQueue::recoveryListed, this, &AppViewModel::recoveryListed);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
+    connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::applyChangesWriteResult);
     connect(&writes_, &GitWriteQueue::repositoryChanged, this, [this](const WriteTarget &target, unsigned scopes) {
         for (const auto &session : sessions_)
             if (const auto affected = target.affectedScopes(session.writeTarget, scopes))
@@ -193,6 +195,7 @@ void AppViewModel::initialize(const QStringList &repositoryPaths, const QString 
             QMetaObject::invokeMethod(this, [this, available, executable = capabilities.executable] {
                 gitAvailable_ = available;
                 writeGitExecutable_ = available ? executable : QString{};
+                emit workingStatusChanged();
                 gitProbeDone_ = true;
                 emit startupChanged();
             }, Qt::QueuedConnection);
@@ -226,6 +229,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    emit commitDraftChanged();
     emit workingStatusChanged();
     clearSearch();
     diff_.clear();
@@ -280,6 +284,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    emit commitDraftChanged();
     emit workingStatusChanged();
     clearSearch();
     diff_.clear();
@@ -308,6 +313,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        emit commitDraftChanged();
         emit workingStatusChanged();
         clearSearch();
         diff_.clear();
@@ -359,6 +365,224 @@ QString AppViewModel::workingStatusState() const
     return session->snapshot->status ? QStringLiteral("ready") : QStringLiteral("loading");
 }
 
+namespace {
+constexpr int messageLimit = 64 * 1024;
+
+ExpectedWriteHead expectedHead(const core::RepositorySnapshot &snapshot)
+{
+    return {QString::fromStdString(snapshot.head.id), QString::fromStdString(snapshot.head.name)};
+}
+} // namespace
+
+bool AppViewModel::changesWritable() const
+{
+    return gitAvailable_ && workingStatusState() == QStringLiteral("ready") && !changesBusy();
+}
+
+bool AppViewModel::changesBusy() const
+{
+    const auto *session = activeSession();
+    return session && (session->changesWrite || session->awaitingWriteRefresh);
+}
+
+bool AppViewModel::amendAvailable() const
+{
+    const auto *session = activeSession();
+    return session && session->snapshot && !session->snapshot->head.id.empty()
+        && session->snapshot->operation == core::RepositoryOperation::None;
+}
+
+bool AppViewModel::amending() const
+{
+    const auto *session = activeSession();
+    return session && session->amendCommit;
+}
+
+QString AppViewModel::commitDraft() const
+{
+    const auto *session = activeSession();
+    return session ? session->amendCommit ? session->amendDraft : session->draft : QString{};
+}
+
+QString AppViewModel::writeFeedback() const
+{
+    const auto *session = activeSession();
+    return session ? session->writeFeedback : QString{};
+}
+
+bool AppViewModel::writeError() const
+{
+    const auto *session = activeSession();
+    return session && session->writeError;
+}
+
+void AppViewModel::prepareCommitDraft()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->snapshot || session->snapshot->bare)
+        return;
+    const bool amend = session->amendCommit;
+    if (amend ? session->amendInitialized : session->draftInitialized)
+        return;
+    const auto directory = session->snapshot->directory;
+    const auto head = session->snapshot->head.id;
+    const auto id = session->id;
+    QMetaObject::invokeMethod(worker_, [this, directory, head, amend, id] {
+        QByteArray bytes;
+        if (amend) {
+            const auto message = core::readCommitMessage(directory, head);
+            if (message.size() <= messageLimit)
+                bytes = QByteArray::fromStdString(message);
+        } else {
+            const auto path = QString::fromStdString(core::readCommitTemplatePath(directory));
+            QFile file(QDir(QString::fromStdString(directory)).filePath(path));
+            if (!path.isEmpty() && file.open(QIODevice::ReadOnly) && file.size() <= messageLimit)
+                bytes = file.read(messageLimit + 1);
+        }
+        if (bytes.size() > messageLimit || bytes.contains('\0'))
+            bytes.clear();
+        QMetaObject::invokeMethod(this, [this, id, amend, head, bytes] {
+            auto current = findSession(sessions_, id);
+            if (current == sessions_.end() || (amend && current->snapshot->head.id != head))
+                return;
+            auto &initialized = amend ? current->amendInitialized : current->draftInitialized;
+            if (initialized)
+                return;
+            initialized = true;
+            (amend ? current->amendDraft : current->draft) = QString::fromUtf8(bytes);
+            if (id == activeId_ && current->amendCommit == amend)
+                emit commitDraftChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::setCommitDraft(const QString &message)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end())
+        return;
+    auto &draft = session->amendCommit ? session->amendDraft : session->draft;
+    if (draft == message)
+        return;
+    draft = message;
+    (session->amendCommit ? session->amendInitialized : session->draftInitialized) = true;
+    emit commitDraftChanged();
+}
+
+void AppViewModel::setAmending(bool enabled)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || changesBusy() || (enabled && !amendAvailable()))
+        return;
+    session->amendCommit = enabled;
+    emit commitDraftChanged();
+    emit workingStatusChanged();
+    prepareCommitDraft();
+}
+
+void AppViewModel::stagePath(const QString &path) { changePath(path, true); }
+void AppViewModel::unstagePath(const QString &path) { changePath(path, false); }
+
+void AppViewModel::changePath(const QString &path, bool stage)
+{
+    if (!changesWritable() || path.contains(QChar::Null))
+        return;
+    const auto &snapshot = *activeSession()->snapshot;
+    const auto &files = snapshot.status->files;
+    const auto item = files.find(path.toUtf8().toStdString());
+    if (item == files.end() || !(stage ? item->second.unstaged : item->second.staged))
+        return;
+
+    QStringList args{"--literal-pathspecs"};
+    if (stage)
+        args << "add" << "--" << path;
+    else if (snapshot.head.state == core::HeadState::Unborn)
+        args << "rm" << "--cached" << "--force" << "--ignore-unmatch" << "--" << path;
+    else
+        args << "restore" << "--staged" << "--" << path;
+    submitChangesPlan({{{args, Index}}, true, {}, stage ? tr("Stage file") : tr("Unstage file"),
+                       expectedHead(snapshot)}, false);
+}
+
+void AppViewModel::submitCommit()
+{
+    if (!changesWritable() || (amending() && !amendAvailable()))
+        return;
+    const auto &snapshot = *activeSession()->snapshot;
+    if (!amending() && stagedFiles().isEmpty())
+        return;
+    const auto message = commitDraft().toUtf8();
+    if (message.trimmed().isEmpty() || message.size() > messageLimit || message.contains('\0')) {
+        auto session = findSession(sessions_, activeId_);
+        session->writeFeedback = tr("Enter a commit message of up to 64 KiB.");
+        session->writeError = true;
+        emit workingStatusChanged();
+        return;
+    }
+
+    QStringList args{"commit", "--file=-", "--cleanup=strip"};
+    if (amending())
+        args << "--amend";
+    const auto head = expectedHead(snapshot);
+    RecoverySpec recovery;
+    if (!head.branch.isEmpty())
+        recovery.refs << "refs/heads/" + head.branch;
+    const unsigned scopes = Head | Index | (recovery.refs.isEmpty() ? 0u : Refs);
+    submitChangesPlan({{{args, scopes, message}}, true, recovery,
+                       amending() ? tr("Amend commit") : tr("Create commit"), head}, true);
+}
+
+void AppViewModel::submitChangesPlan(WritePlan plan, bool commit)
+{
+    auto session = findSession(sessions_, activeId_);
+    session->writingCommit = commit;
+    session->writingAmend = commit && session->amendCommit;
+    session->writeError = false;
+    session->writeFeedback = plan.summary + tr("…");
+    session->changesWrite = enqueueWrite(session->id, plan);
+    emit workingStatusChanged();
+}
+
+void AppViewModel::applyChangesWriteResult(const WriteResult &result)
+{
+    const auto session = std::find_if(sessions_.begin(), sessions_.end(), [&](const RepoSession &candidate) {
+        return candidate.changesWrite == result.id;
+    });
+    if (session == sessions_.end())
+        return;
+    const bool success = result.state == WriteState::Succeeded;
+    session->changesWrite = 0;
+    session->awaitingWriteRefresh = result.affectedScopes & Index;
+    session->writeError = !success;
+    if (success) {
+        session->writeFeedback = session->writingCommit ? tr("Commit saved.") : QString{};
+        if (session->writingCommit) {
+            if (session->writingAmend)
+                session->amendDraft.clear();
+            else {
+                session->draft.clear();
+                session->draftInitialized = false;
+            }
+            session->amendCommit = false;
+            session->amendInitialized = false;
+        }
+    } else if (result.state == WriteState::RecoveryRequired) {
+        session->writeFeedback = tr("The operation stopped because GitLane could not prepare recovery.");
+    } else if (result.state == WriteState::StaleHead) {
+        session->writeFeedback = tr("HEAD changed. Review the current branch and try again.");
+    } else {
+        session->writeFeedback = session->writingCommit
+            ? tr("Commit could not be completed. Check the message, Git hooks, signing, or Git configuration.")
+            : tr("Git could not update the staging area.");
+    }
+    if (session->id == activeId_) {
+        emit commitDraftChanged();
+        emit workingStatusChanged();
+        if (success && session->writingCommit)
+            prepareCommitDraft();
+    }
+}
+
 void AppViewModel::applyRefresh(int id, const RefreshResult &result)
 {
     const auto session = findSession(sessions_, id);
@@ -378,6 +602,16 @@ void AppViewModel::applyRefresh(int id, const RefreshResult &result)
     if (result.status)
         snapshot->status = result.status;
     session->statusFailed = result.failed;
+    if (result.status || result.failed)
+        session->awaitingWriteRefresh = false;
+    if (historyChanged && session->amendCommit && !session->changesWrite
+        && snapshot->head.id != session->snapshot->head.id) {
+        session->amendCommit = false;
+        session->amendInitialized = false;
+        session->amendDraft.clear();
+        if (id == activeId_)
+            emit commitDraftChanged();
+    }
     if (historyChanged) {
         ++session->graphGeneration;
         snapshot->graph.reset();

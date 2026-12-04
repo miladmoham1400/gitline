@@ -7,6 +7,8 @@
 #include <QThread>
 #include <QVector>
 
+#include <optional>
+
 namespace gitlane {
 
 struct WriteTarget
@@ -25,6 +27,7 @@ struct WriteStep
 {
     QStringList arguments;
     unsigned scopes = 0;
+    QByteArray input;
 };
 
 struct RecoverySpec
@@ -33,12 +36,19 @@ struct RecoverySpec
     QStringList refs;
 };
 
+struct ExpectedWriteHead
+{
+    QString id;
+    QString branch;
+};
+
 struct WritePlan
 {
     QVector<WriteStep> steps;
     bool requiresRecovery = true;
     RecoverySpec recovery;
     QString summary;
+    std::optional<ExpectedWriteHead> expectedHead;
 };
 
 struct WritePreview
@@ -60,7 +70,7 @@ struct WriteOperation
     WritePlan run() const;
 };
 
-enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict };
+enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead };
 
 struct WriteResult
 {

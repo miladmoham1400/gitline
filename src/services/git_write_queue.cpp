@@ -1,6 +1,7 @@
 #include "git_write_queue.h"
 
 #include "git_cli.h"
+#include "git_reader.h"
 #include "repository_scope.h"
 
 #include <QDir>
@@ -20,6 +21,15 @@ QString canonical(const QString &path)
     if (path.isEmpty())
         return {};
     return QDir::fromNativeSeparators(QFileInfo(path).canonicalFilePath());
+}
+
+bool matchesHead(const WriteTarget &target, const std::optional<ExpectedWriteHead> &expected)
+{
+    if (!expected)
+        return true;
+    const auto snapshot = core::readRepository(target.directory.toUtf8().toStdString(), nullptr, true, false);
+    return snapshot && QString::fromStdString(snapshot->head.id) == expected->id
+        && QString::fromStdString(snapshot->head.name) == expected->branch;
 }
 
 } // namespace
@@ -170,6 +180,10 @@ private:
             lane.progress = -1;
             lane.cancelling = false;
             const auto &job = lane.current;
+            if (!job.undo && !matchesHead(job.target, job.plan.expectedHead)) {
+                deliver(job.target, {job.id, WriteState::StaleHead});
+                continue;
+            }
             if (!job.undo && !job.plan.requiresRecovery)
                 break;
 
@@ -199,6 +213,10 @@ private:
             lane.current.journal = recovery.prepare(job.plan.summary, scopes, job.plan.recovery);
             if (lane.current.journal.isEmpty()) {
                 deliver(job.target, {job.id, WriteState::RecoveryRequired});
+                continue;
+            }
+            if (!matchesHead(job.target, job.plan.expectedHead)) {
+                deliver(job.target, {job.id, WriteState::StaleHead, 0, -1, 0, job.journal});
                 continue;
             }
             lane.recoveryLock = std::move(lock);
@@ -257,6 +275,7 @@ private:
         command.executable = lane.current.executable;
         command.workingDirectory = lane.current.target.directory;
         command.arguments = step.arguments;
+        command.input = step.input;
 
         // Bind the command to the selected repository, even when GitLane was launched by Git.
         for (const auto *name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",

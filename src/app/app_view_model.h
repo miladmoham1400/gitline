@@ -25,6 +25,13 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QVariantList unstagedFiles READ unstagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QString workingStatusState READ workingStatusState NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool changesWritable READ changesWritable NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool changesBusy READ changesBusy NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool amendAvailable READ amendAvailable NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool amending READ amending NOTIFY workingStatusChanged)
+    Q_PROPERTY(QString commitDraft READ commitDraft NOTIFY commitDraftChanged)
+    Q_PROPERTY(QString writeFeedback READ writeFeedback NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool writeError READ writeError NOTIFY workingStatusChanged)
     Q_PROPERTY(QString backendVersion READ backendVersion CONSTANT)
     Q_PROPERTY(QString repositoryState READ repositoryState NOTIFY startupChanged)
     Q_PROPERTY(QString headSummary READ headSummary NOTIFY startupChanged)
@@ -70,6 +77,20 @@ public:
     Q_INVOKABLE void clearSearch();
     Q_INVOKABLE void toggleChangedFolder(int row);
     Q_INVOKABLE void openChangedFile(int row);
+
+    Q_INVOKABLE void prepareCommitDraft();
+    Q_INVOKABLE void setCommitDraft(const QString &message);
+    Q_INVOKABLE void setAmending(bool enabled);
+    Q_INVOKABLE void stagePath(const QString &path);
+    Q_INVOKABLE void unstagePath(const QString &path);
+    Q_INVOKABLE void submitCommit();
+    bool changesWritable() const;
+    bool changesBusy() const;
+    bool amendAvailable() const;
+    bool amending() const;
+    QString commitDraft() const;
+    QString writeFeedback() const;
+    bool writeError() const;
 
     QVariantList stagedFiles() const;
     QVariantList unstagedFiles() const;
@@ -119,6 +140,7 @@ signals:
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
+    void commitDraftChanged();
     void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
     void startupChanged();
     void tabsChanged();
@@ -138,6 +160,9 @@ private:
     void scanSearch(unsigned int generation);
     void applyRefresh(int id, const RefreshResult &result);
     quint64 enqueueWrite(int id, const WritePlan &plan);
+    void submitChangesPlan(WritePlan plan, bool commit);
+    void changePath(const QString &path, bool stage);
+    void applyChangesWriteResult(const WriteResult &result);
 
     QThread workerThread_;
     RepositoryWorker *worker_;

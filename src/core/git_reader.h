@@ -48,4 +48,7 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     const std::string &utf8Path, const RepositorySnapshot *previous = nullptr,
     bool refreshHead = true, bool refreshRefs = true);
 
+std::string readCommitTemplatePath(const std::string &directory);
+std::string readCommitMessage(const std::string &directory, const std::string &id);
+
 } // namespace gitlane::core

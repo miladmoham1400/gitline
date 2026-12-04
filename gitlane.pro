@@ -9,3 +9,5 @@ app.depends = core
 core_test.file = tests/core/core_test.pro
 core_test.depends = core
 quick_test.file = tests/quick/quick_test.pro
+
+quick_test.depends = core
