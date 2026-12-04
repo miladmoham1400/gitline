@@ -1245,14 +1245,20 @@ private slots:
         connect(&probe, &QTimer::timeout, &view, [&] { maxGap = qMax(maxGap, heartbeat.restart()); });
 
         auto expect = [&](const char *scenario, int id, unsigned required, unsigned forbidden = 0,
-                          bool separateNativeNotifications = false) {
+                          bool separateNativeNotifications = false, int sharedRefTab = 0) {
             maxGap = 0;
             heartbeat.start();
             probe.start();
             const auto matches = [=](const auto &row) {
                 return row.at(0).toInt() == id && (row.at(1).toUInt() & required) == required;
             };
-            auto hasSample = [&] { return std::any_of(metrics.begin(), metrics.end(), matches); };
+            const auto matchesSharedRef = [sharedRefTab](const auto &row) {
+                return row.at(0).toInt() == sharedRefTab && (row.at(1).toUInt() & Refs);
+            };
+            auto hasSample = [&] {
+                return std::any_of(metrics.begin(), metrics.end(), matches)
+                    && (!sharedRefTab || std::any_of(metrics.begin(), metrics.end(), matchesSharedRef));
+            };
             QElapsedTimer timeout;
             timeout.start();
             while (!hasSample() && timeout.elapsed() < 5000)
@@ -1262,6 +1268,8 @@ private slots:
             const auto samples = static_cast<const QList<QList<QVariant>> &>(metrics);
             metrics.clear();
             QVERIFY2(std::any_of(samples.begin(), samples.end(), matches), scenario);
+            if (sharedRefTab)
+                QVERIFY2(std::any_of(samples.begin(), samples.end(), matchesSharedRef), scenario);
             for (const auto &row : samples) {
                 if (row.at(0).toInt() != id)
                     continue;
@@ -1317,7 +1325,8 @@ private slots:
 
         QVERIFY(fixtureGit(primary, {"commit", "-m", "Refresh completed write"}, nullptr, 978307300));
         view.gitWriteCompleted(primaryId, Head | Refs | Index);
-        expect("git-write-completion", primaryId, Head | Refs | Index, Worktree, true);
+        // Consume the linked tab's shared-ref update before starting its independent file edit.
+        expect("git-write-completion", primaryId, Head | Refs | Index, Worktree, true, linkedId);
         QVERIFY(view.stagedFiles().isEmpty());
 
         view.activateRepository(linkedId);
