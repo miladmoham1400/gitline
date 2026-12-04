@@ -76,7 +76,7 @@ Keep Git and network work off the UI thread. Startup reads and Git capability pr
 
 Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce GL-009 performance measurements.
 Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
-Use the [write operation contract](docs/write-queue.md) when adding a Git mutation.
+Use the [write operation contract](docs/write-queue.md) and [recovery requirements](docs/recovery.md) when adding a Git mutation.
 
 ## Graphify (optional)
 

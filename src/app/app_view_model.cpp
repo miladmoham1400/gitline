@@ -150,6 +150,8 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
     connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);
     connect(&writes_, &GitWriteQueue::stateChanged, this, &AppViewModel::writeStateChanged);
     connect(&writes_, &GitWriteQueue::progressChanged, this, &AppViewModel::writeProgressChanged);
+    connect(&writes_, &GitWriteQueue::recoveryInspected, this, &AppViewModel::recoveryInspected);
+    connect(&writes_, &GitWriteQueue::recoveryListed, this, &AppViewModel::recoveryListed);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
     connect(&writes_, &GitWriteQueue::repositoryChanged, this, [this](const WriteTarget &target, unsigned scopes) {
         for (const auto &session : sessions_)
@@ -404,9 +406,24 @@ quint64 AppViewModel::runWrite(int id, const WriteOperation &operation)
     return enqueueWrite(id, operation.run());
 }
 
-quint64 AppViewModel::undoWrite(int id, const WriteOperation &operation)
+quint64 AppViewModel::undoWrite(int id, const QString &journal, const QByteArray &observedState)
 {
-    return enqueueWrite(id, operation.undo());
+    const auto session = findSession(sessions_, id);
+    return writes_.undo(session == sessions_.end() ? WriteTarget{} : session->writeTarget, journal, observedState);
+}
+
+void AppViewModel::inspectRecovery(int id, const QString &journal)
+{
+    const auto session = findSession(sessions_, id);
+    if (session != sessions_.end())
+        writes_.inspect(session->writeTarget, journal);
+}
+
+void AppViewModel::listRecovery(int id)
+{
+    const auto session = findSession(sessions_, id);
+    if (session != sessions_.end())
+        writes_.listRecovery(session->writeTarget);
 }
 
 quint64 AppViewModel::enqueueWrite(int id, const WritePlan &plan)

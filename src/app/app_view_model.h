@@ -77,7 +77,9 @@ public:
     void gitWriteCompleted(int id, unsigned scopes) { refresh_.gitWriteCompleted(id, scopes); }
     WritePreview previewWrite(const WriteOperation &operation) const { return operation.preview(); }
     quint64 runWrite(int id, const WriteOperation &operation);
-    quint64 undoWrite(int id, const WriteOperation &operation);
+    quint64 undoWrite(int id, const QString &journal, const QByteArray &observedState = {});
+    void inspectRecovery(int id, const QString &journal);
+    void listRecovery(int id);
     void cancelWrite(quint64 id) { writes_.cancel(id); }
     QString backendVersion() const;
     QString repositoryState() const;
@@ -113,6 +115,8 @@ public:
 signals:
     void writeStateChanged(quint64 id, gitlane::WriteState state);
     void writeProgressChanged(quint64 id, int percent);
+    void recoveryInspected(const gitlane::RecoveryPreview &preview);
+    void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
     void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
