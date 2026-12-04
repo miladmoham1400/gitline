@@ -533,6 +533,56 @@ private slots:
         QCOMPARE(message, QByteArray("First commit\n\nBody through stdin"));
     }
 
+    void stagesResolvedFileWithRecoverableConflictIndex()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        auto put = [&](const QByteArray &bytes) {
+            QFile file(root.filePath("conflicted.txt"));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(put("base\n"));
+        QVERIFY(fixtureGit(dir, {"add", "."}));
+        QVERIFY(fixtureGit(dir, {"commit", "-m", "Base"}));
+        QVERIFY(fixtureGit(dir, {"checkout", "-b", "other"}));
+        QVERIFY(put("other\n"));
+        QVERIFY(fixtureGit(dir, {"commit", "-am", "Other"}));
+        QVERIFY(fixtureGit(dir, {"checkout", "main"}));
+        QVERIFY(put("main\n"));
+        QVERIFY(fixtureGit(dir, {"commit", "-am", "Main"}));
+        QVERIFY(!fixtureGit(dir, {"merge", "other"}));
+        QByteArray stages;
+        QVERIFY(fixtureGit(dir, {"ls-files", "-u"}, &stages));
+        QCOMPARE(stages.split('\n').size(), 3);
+        QVERIFY(put("resolved\n"));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({dir}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        view.stagePath("conflicted.txt");
+        QTRY_COMPARE(writes.count(), 1);
+        const auto staged = writes.last().at(0).value<WriteResult>();
+        QCOMPARE(staged.state, WriteState::Succeeded);
+        QVERIFY(!staged.recoveryId.isEmpty());
+        QByteArray resolved;
+        QVERIFY(fixtureGit(dir, {"show", ":conflicted.txt"}, &resolved));
+        QCOMPARE(resolved, QByteArray("resolved"));
+
+        view.undoWrite(view.activeRepository(), staged.recoveryId);
+        QTRY_COMPARE(writes.count(), 2);
+        QCOMPARE(writes.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QByteArray recovered;
+        QVERIFY(fixtureGit(dir, {"ls-files", "-u"}, &recovered));
+        QCOMPARE(recovered, stages);
+        QFile file(root.filePath("conflicted.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("resolved\n"));
+    }
+
     void detectsGitVersionAndOptionalLfs()
     {
         gitlane::GitProbe probe;

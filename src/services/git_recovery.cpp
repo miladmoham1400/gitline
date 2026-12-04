@@ -163,6 +163,32 @@ bool updateRefs(git_repository *repository, const QJsonObject &from, const QJson
     return git_transaction_commit(transaction.get()) == 0;
 }
 
+bool writeIndexBackupTree(git_oid *tree, git_index *index, git_repository *repo)
+{
+    if (!git_index_has_conflicts(index))
+        return git_index_write_tree_to(tree, index, repo) == 0;
+
+    // An unmerged index has multiple entries per path and cannot be written
+    // as a checkout tree. Retain its blobs under unique names instead.
+    git_treebuilder *raw = nullptr;
+    if (git_treebuilder_new(&raw, repo, nullptr) != 0)
+        return false;
+    const std::unique_ptr<git_treebuilder, decltype(&git_treebuilder_free)> builder(raw, git_treebuilder_free);
+    for (std::size_t position = 0; position < git_index_entrycount(index); ++position) {
+        const auto *entry = git_index_get_byindex(index, position);
+        if (!entry)
+            return false;
+        // A gitlink identifies a commit owned by the submodule, not this ODB.
+        if (entry->mode == GIT_FILEMODE_COMMIT)
+            continue;
+        const auto name = std::to_string(position);
+        if (git_treebuilder_insert(nullptr, builder.get(), name.c_str(), &entry->id,
+                                   static_cast<git_filemode_t>(entry->mode)) != 0)
+            return false;
+    }
+    return git_treebuilder_write(tree, builder.get()) == 0;
+}
+
 } // namespace
 
 GitRecovery::GitRecovery(const WriteTarget &target) : target_(target) {}
@@ -251,7 +277,7 @@ QString GitRecovery::prepare(const QString &summary, unsigned scopes, const Reco
             return {};
         const std::unique_ptr<git_index, decltype(&git_index_free)> index(raw, git_index_free);
         git_oid tree{};
-        if (git_index_read(index.get(), 1) != 0 || git_index_write_tree_to(&tree, index.get(), repo.get()) != 0)
+        if (git_index_read(index.get(), 1) != 0 || !writeIndexBackupTree(&tree, index.get(), repo.get()))
             return {};
         add(QString::fromStdString(core::detail::oidText(&tree)));
     }
