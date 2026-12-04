@@ -15,6 +15,7 @@ struct GitCommand
     QString workingDirectory;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     int timeoutMs = 0;
+    QByteArray input;
 };
 
 class GitCli final : public QObject
@@ -47,6 +48,7 @@ private:
     QTimer *deadline_;
     QTimer *killTimer_;
     QByteArray progressLine_;
+    QByteArray input_;
     bool running_ = false;
     Outcome stopping_ = Outcome::Success;
 };

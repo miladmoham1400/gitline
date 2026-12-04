@@ -152,4 +152,39 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     return snapshot;
 }
 
+std::string readCommitTemplatePath(const std::string &directory)
+{
+    detail::Libgit2Session session;
+    git_repository *raw = nullptr;
+    if (!session.initialized || git_repository_open(&raw, directory.c_str()) != 0)
+        return {};
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repository(raw, git_repository_free);
+    git_config *configRaw = nullptr;
+    if (git_repository_config_snapshot(&configRaw, raw) != 0)
+        return {};
+    const std::unique_ptr<git_config, decltype(&git_config_free)> config(configRaw, git_config_free);
+    git_buf path = GIT_BUF_INIT;
+    const auto result = git_config_get_path(&path, config.get(), "commit.template") == 0
+        ? std::string(path.ptr, path.size) : std::string{};
+    git_buf_dispose(&path);
+    return result;
+}
+
+std::string readCommitMessage(const std::string &directory, const std::string &id)
+{
+    detail::Libgit2Session session;
+    git_repository *raw = nullptr;
+    git_oid oid{};
+    if (!session.initialized || git_oid_fromstr(&oid, id.c_str()) != 0
+        || git_repository_open(&raw, directory.c_str()) != 0)
+        return {};
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repository(raw, git_repository_free);
+    git_commit *commitRaw = nullptr;
+    if (git_commit_lookup(&commitRaw, raw, &oid) != 0)
+        return {};
+    const std::unique_ptr<git_commit, decltype(&git_commit_free)> commit(commitRaw, git_commit_free);
+    const auto *message = git_commit_message(commit.get());
+    return message ? message : "";
+}
+
 } // namespace gitlane::core

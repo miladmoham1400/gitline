@@ -7,6 +7,24 @@ Rectangle {
     property var staged: []
     property var unstaged: []
     property string stateName
+    property int repositoryId
+    property bool writable: false
+    property bool busy: false
+    property bool amendAvailable: false
+    property bool amending: false
+    property string draft
+    property string feedback
+    property bool writeError: false
+    signal draftRequested()
+    signal draftEdited(string text)
+    signal amendRequested(bool enabled)
+    signal stageRequested(string path)
+    signal unstageRequested(string path)
+    signal commitRequested()
+
+    onVisibleChanged: if (visible && stateName === "ready") draftRequested()
+    onRepositoryIdChanged: if (visible && stateName === "ready") draftRequested()
+    onStateNameChanged: if (visible && stateName === "ready") draftRequested()
     color: theme.surface
 
     ColumnLayout {
@@ -35,11 +53,13 @@ Rectangle {
 
         Repeater {
             model: [
-                { label: qsTr("Unstaged"), files: changes.unstaged },
-                { label: qsTr("Staged"), files: changes.staged }
+                { label: qsTr("Unstaged"), files: changes.unstaged, staged: false },
+                { label: qsTr("Staged"), files: changes.staged, staged: true }
             ]
 
             delegate: ColumnLayout {
+                id: section
+                property bool stagingArea: modelData.staged
                 Layout.fillWidth: true
                 Layout.fillHeight: modelData.files.length > 0
                 visible: changes.stateName === "ready" && modelData.files.length > 0
@@ -59,7 +79,7 @@ Rectangle {
                     spacing: 3
                     delegate: Rectangle {
                         width: ListView.view.width
-                        height: 34
+                        height: 38
                         radius: 5
                         color: changes.theme.raised
 
@@ -81,6 +101,20 @@ Rectangle {
                                 elide: Text.ElideMiddle
                                 color: changes.theme.text
                             }
+                            ShellButton {
+                                theme: changes.theme
+                                objectName: section.stagingArea ? "unstageFileButton" : "stageFileButton"
+                                label: section.stagingArea ? qsTr("Unstage") : qsTr("Stage")
+                                enabled: changes.writable
+                                Accessible.name: section.stagingArea ? qsTr("Unstage %1").arg(modelData.path)
+                                                                    : qsTr("Stage %1").arg(modelData.path)
+                                onTriggered: {
+                                    if (section.stagingArea)
+                                        changes.unstageRequested(modelData.path)
+                                    else
+                                        changes.stageRequested(modelData.path)
+                                }
+                            }
                         }
                     }
                 }
@@ -88,5 +122,101 @@ Rectangle {
         }
 
         Item { Layout.fillHeight: !changes.staged.length && !changes.unstaged.length }
+
+        ColumnLayout {
+            visible: changes.stateName === "ready"
+            Layout.fillWidth: true
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Commit message")
+                    color: changes.theme.text
+                    font.bold: true
+                    font.pixelSize: changes.theme.body
+                }
+                ShellButton {
+                    theme: changes.theme
+                    objectName: "amendCommitButton"
+                    enabled: changes.amendAvailable && changes.writable
+                    selected: changes.amending
+                    label: qsTr("Amend")
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checked: selected
+                    onTriggered: changes.amendRequested(!changes.amending)
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 82
+                color: changes.theme.canvas
+                radius: changes.theme.radius
+                border.color: input.activeFocus ? changes.theme.accent : changes.theme.line
+
+                Flickable {
+                    id: draftScroll
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    clip: true
+                    contentHeight: Math.max(height, input.implicitHeight)
+
+                    TextEdit {
+                        id: input
+                        objectName: "commitMessageInput"
+                        width: draftScroll.width
+                        height: draftScroll.contentHeight
+                        color: changes.theme.text
+                        selectionColor: changes.theme.accentFill
+                        selectedTextColor: changes.theme.text
+                        font.pixelSize: changes.theme.body
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        selectByMouse: true
+                        activeFocusOnTab: true
+                        readOnly: changes.busy
+                        Accessible.name: qsTr("Commit message")
+                        text: changes.draft
+                        onTextChanged: if (text !== changes.draft) changes.draftEdited(text)
+                        onCursorRectangleChanged: {
+                            if (cursorRectangle.y < draftScroll.contentY)
+                                draftScroll.contentY = cursorRectangle.y
+                            else if (cursorRectangle.y + cursorRectangle.height > draftScroll.contentY + draftScroll.height)
+                                draftScroll.contentY = cursorRectangle.y + cursorRectangle.height - draftScroll.height
+                        }
+                    }
+
+                    Text {
+                        visible: !input.text.length && !input.activeFocus
+                        text: qsTr("Describe the staged changes")
+                        color: changes.theme.muted
+                        font.pixelSize: changes.theme.body
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    visible: changes.feedback !== ""
+                    text: changes.feedback
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: changes.writeError ? changes.theme.danger : changes.theme.muted
+                    font.pixelSize: changes.theme.small
+                }
+                ShellButton {
+                    objectName: "commitChangesButton"
+                    theme: changes.theme
+                    label: changes.amending ? qsTr("Amend commit") : qsTr("Commit staged files")
+                    enabled: changes.writable && changes.draft.trim().length > 0
+                        && (changes.amending || changes.staged.length > 0)
+                    onTriggered: changes.commitRequested()
+                }
+            }
+        }
     }
 }

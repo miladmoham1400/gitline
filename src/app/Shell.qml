@@ -15,6 +15,19 @@ Rectangle {
     property var stagedFiles: []
     property var unstagedFiles: []
     property string workingStatusState
+    property bool changesWritable
+    property bool changesBusy
+    property bool amendAvailable
+    property bool amending
+    property string commitDraft
+    property string writeFeedback
+    property bool writeError
+    signal commitDraftRequested()
+    signal commitDraftEdited(string text)
+    signal amendRequested(bool enabled)
+    signal stageRequested(string path)
+    signal unstageRequested(string path)
+    signal commitRequested()
     property bool showingChanges: false
     property var graphModel
     property var searchModel
@@ -295,6 +308,20 @@ Rectangle {
                 staged: shell.stagedFiles
                 unstaged: shell.unstagedFiles
                 stateName: shell.workingStatusState
+                repositoryId: shell.activeRepository
+                writable: shell.changesWritable
+                busy: shell.changesBusy
+                amendAvailable: shell.amendAvailable
+                amending: shell.amending
+                draft: shell.commitDraft
+                feedback: shell.writeFeedback
+                writeError: shell.writeError
+                onDraftRequested: shell.commitDraftRequested()
+                onDraftEdited: shell.commitDraftEdited(text)
+                onAmendRequested: shell.amendRequested(enabled)
+                onStageRequested: shell.stageRequested(path)
+                onUnstageRequested: shell.unstageRequested(path)
+                onCommitRequested: shell.commitRequested()
             }
 
             HistoryPage {

@@ -484,6 +484,55 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray("before"));
     }
 
+    void stagesAndCommitsOnUnbornBranch()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "user.name", "GitLane Fixture"}));
+        QVERIFY(fixtureGit(dir, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(dir, {"config", "commit.gpgsign", "false"}));
+        QVERIFY(QDir(dir).mkpath(".git/fixture-hooks"));
+        QVERIFY(fixtureGit(dir, {"config", "core.hooksPath", ".git/fixture-hooks"}));
+        QFile file(root.filePath("first.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("retained"), qint64(8));
+        file.close();
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({dir}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(!view.amendAvailable());
+        QCOMPARE(view.unstagedFiles().size(), 1);
+        view.stagePath("first.txt");
+        QTRY_COMPARE(writes.count(), 1);
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(view.stagedFiles().size(), 1);
+        view.unstagePath("first.txt");
+        QTRY_COMPARE(writes.count(), 2);
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(view.stagedFiles().size(), 0);
+        QCOMPARE(view.unstagedFiles().size(), 1);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("retained"));
+        file.close();
+
+        view.stagePath("first.txt");
+        QTRY_COMPARE(writes.count(), 3);
+        QTRY_VERIFY(view.changesWritable());
+        view.setCommitDraft("First commit\n\nBody through stdin");
+        view.submitCommit();
+        QTRY_COMPARE(writes.count(), 4);
+        QCOMPARE(writes.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.amendAvailable());
+        QByteArray message;
+        QVERIFY(fixtureGit(dir, {"log", "-1", "--format=%B"}, &message));
+        QCOMPARE(message, QByteArray("First commit\n\nBody through stdin"));
+    }
+
     void detectsGitVersionAndOptionalLfs()
     {
         gitlane::GitProbe probe;

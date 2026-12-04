@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-04.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-013 branch from updated main and implement staging and commits.
+- Active task — [GL-013](docs/tasks.md#gl-013)
+- Current owner — Milad
+- Working branch — codex/gl-013
+- Next step — Implement and verify the Changes panel workflows.
 - Recorded blocker — None
 
 ## Task Status
@@ -27,7 +27,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-010](docs/tasks.md#gl-010) | DONE |
 | [GL-011](docs/tasks.md#gl-011) | DONE |
 | [GL-012](docs/tasks.md#gl-012) | DONE |
-| [GL-013](docs/tasks.md#gl-013) | TODO |
+| [GL-013](docs/tasks.md#gl-013) | IN_PROGRESS |
 | [GL-014](docs/tasks.md#gl-014) | TODO |
 | [GL-015](docs/tasks.md#gl-015) | TODO |
 | [GL-016](docs/tasks.md#gl-016) | TODO |

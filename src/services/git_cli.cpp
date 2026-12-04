@@ -14,6 +14,9 @@ GitCli::GitCli(QObject *parent)
     killTimer_->setSingleShot(true);
 
     connect(process_, &QProcess::started, this, [this] {
+        if (!input_.isEmpty())
+            process_->write(input_);
+        input_.clear();
         process_->closeWriteChannel();
         emit started();
         if (stopping_ != Outcome::Success)
@@ -67,6 +70,7 @@ bool GitCli::start(const GitCommand &command)
     running_ = true;
     stopping_ = Outcome::Success;
     progressLine_.clear();
+    input_ = command.input;
     process_->setProcessEnvironment(environment);
     process_->setWorkingDirectory(command.workingDirectory);
     if (command.timeoutMs > 0)
