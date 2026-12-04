@@ -229,6 +229,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
     clearSearch();
@@ -284,6 +285,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
     clearSearch();
@@ -313,6 +315,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        emit patchChanged();
         emit commitDraftChanged();
         emit workingStatusChanged();
         clearSearch();
@@ -532,10 +535,113 @@ void AppViewModel::submitCommit()
                        amending() ? tr("Amend commit") : tr("Create commit"), head}, true);
 }
 
-void AppViewModel::submitChangesPlan(WritePlan plan, bool commit)
+QVariantMap AppViewModel::patchDetails() const
+{
+    const auto *session = activeSession();
+    if (!session || session->patchPath.isEmpty())
+        return {};
+    QString state = QStringLiteral("loading");
+    QVariantList lines;
+    if (session->patch) {
+        switch (session->patch->state) {
+        case PatchPreview::State::Text: state = QStringLiteral("text"); break;
+        case PatchPreview::State::WholeFileOnly: state = QStringLiteral("whole"); break;
+        case PatchPreview::State::Binary: state = QStringLiteral("binary"); break;
+        case PatchPreview::State::Large: state = QStringLiteral("large"); break;
+        case PatchPreview::State::Unavailable: state = QStringLiteral("unavailable"); break;
+        }
+        lines = session->patch->display();
+    }
+    return {{"path", session->patchPath}, {"staged", session->patchStaged},
+            {"action", session->patchAction}, {"state", state}, {"lines", lines}};
+}
+
+void AppViewModel::reviewPatch(const QString &path, bool staged, bool discard)
+{
+    if (!changesWritable() || (staged && discard))
+        return;
+    auto session = findSession(sessions_, activeId_);
+    const auto &files = session->snapshot->status->files;
+    const auto item = files.find(path.toUtf8().toStdString());
+    if (item == files.end() || !(staged ? item->second.staged : item->second.unstaged))
+        return;
+    const auto action = discard ? PatchAction::Discard : staged ? PatchAction::Unstage : PatchAction::Stage;
+    const auto source = PatchSource{path, action, !staged && bool(item->second.unstaged & core::Added)};
+    const auto generation = ++session->patchRevision;
+    const auto id = session->id;
+    const auto target = session->writeTarget;
+    const auto executable = writeGitExecutable_;
+    session->patchPath = path;
+    session->patchStaged = staged;
+    session->patchAction = int(action);
+    session->patch.reset();
+    emit patchChanged();
+    QMetaObject::invokeMethod(worker_, [this, target, executable, source, generation, id] {
+        auto result = std::make_shared<const PatchPreview>(readPatch(target, executable, source));
+        QMetaObject::invokeMethod(this, [this, result, generation, id] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->patchRevision != generation)
+                return;
+            session->patch = result;
+            if (activeId_ == id)
+                emit patchChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::closePatch()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end())
+        return;
+    ++session->patchRevision;
+    session->patchPath.clear();
+    session->patch.reset();
+    emit patchChanged();
+}
+
+void AppViewModel::applyPatch(int level, int hunk, const QVariantList &lines)
+{
+    if (!changesWritable() || level < int(PatchLevel::File) || level > int(PatchLevel::Lines))
+        return;
+    const auto *session = activeSession();
+    if (!session->patch)
+        return;
+    auto plan = patchPlan(*session->patch, static_cast<PatchLevel>(level), hunk, lines);
+    if (plan.steps.isEmpty())
+        return;
+    const bool discard = session->patch->guard.source.action == PatchAction::Discard;
+    plan.expectedHead = expectedHead(*session->snapshot);
+    closePatch();
+    submitChangesPlan(std::move(plan), false, discard);
+}
+
+bool AppViewModel::discardCanUndo() const
+{
+    const auto *session = activeSession();
+    return session && !session->lastDiscard.isEmpty();
+}
+
+void AppViewModel::undoDiscard()
+{
+    if (!changesWritable() || !discardCanUndo())
+        return;
+    auto session = findSession(sessions_, activeId_);
+    session->writingCommit = false;
+    session->writingDiscard = false;
+    session->undoingDiscard = true;
+    session->writeError = false;
+    session->writeFeedback = tr("Undoing discard…");
+    session->changesWrite = undoWrite(session->id, session->lastDiscard);
+    emit workingStatusChanged();
+}
+
+void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
 {
     auto session = findSession(sessions_, activeId_);
     session->writingCommit = commit;
+    session->writingDiscard = discard;
+    session->undoingDiscard = false;
     session->writingAmend = commit && session->amendCommit;
     session->writeError = false;
     session->writeFeedback = plan.summary + tr("…");
@@ -552,10 +658,16 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         return;
     const bool success = result.state == WriteState::Succeeded;
     session->changesWrite = 0;
-    session->awaitingWriteRefresh = result.affectedScopes & Index;
+    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree);
+    if (session->writingDiscard && !result.recoveryId.isEmpty() && (result.affectedScopes & Worktree))
+        session->lastDiscard = result.recoveryId;
+    if (success && session->undoingDiscard)
+        session->lastDiscard.clear();
     session->writeError = !success;
     if (success) {
-        session->writeFeedback = session->writingCommit ? tr("Commit saved.") : QString{};
+        session->writeFeedback = session->writingCommit ? tr("Commit saved.")
+            : session->writingDiscard ? tr("Changes discarded.")
+            : session->undoingDiscard ? tr("Discard undone.") : QString{};
         if (session->writingCommit) {
             if (session->writingAmend)
                 session->amendDraft.clear();
@@ -568,6 +680,10 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         }
     } else if (result.state == WriteState::RecoveryRequired) {
         session->writeFeedback = tr("The operation stopped because GitLane could not prepare recovery.");
+    } else if (result.state == WriteState::StalePatch) {
+        session->writeFeedback = tr("The file or index changed. Review the latest diff and try again.");
+    } else if (result.state == WriteState::RecoveryConflict) {
+        session->writeFeedback = tr("Undo stopped because the repository changed after the discard.");
     } else if (result.state == WriteState::StaleHead) {
         session->writeFeedback = tr("HEAD changed. Review the current branch and try again.");
     } else {

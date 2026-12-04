@@ -28,6 +28,12 @@ Rectangle {
     signal stageRequested(string path)
     signal unstageRequested(string path)
     signal commitRequested()
+    property var patchDetails: ({})
+    property bool discardCanUndo
+    signal patchRequested(string path, bool staged, bool discard)
+    signal patchClosed()
+    signal patchApplied(int level, int hunk, var lines)
+    signal discardUndoRequested()
     property bool showingChanges: false
     property var graphModel
     property var searchModel
@@ -322,6 +328,12 @@ Rectangle {
                 onStageRequested: shell.stageRequested(path)
                 onUnstageRequested: shell.unstageRequested(path)
                 onCommitRequested: shell.commitRequested()
+                patchDetails: shell.patchDetails
+                discardCanUndo: shell.discardCanUndo
+                onPatchRequested: shell.patchRequested(path, staged, discard)
+                onPatchClosed: shell.patchClosed()
+                onPatchApplied: shell.patchApplied(level, hunk, lines)
+                onDiscardUndoRequested: shell.discardUndoRequested()
             }
 
             HistoryPage {

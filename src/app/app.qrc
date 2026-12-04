@@ -14,6 +14,7 @@
         <file>DiffCell.qml</file>
         <file>StagingPreview.qml</file>
         <file>WorkingChanges.qml</file>
+        <file>PatchReview.qml</file>
         <file>brand-mark.png</file>
     </qresource>
 </RCC>

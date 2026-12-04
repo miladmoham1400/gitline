@@ -78,6 +78,24 @@ GitLane.Workspace {
             compare(commitFixture.committedText(), "second edit\n")
             compare(commitFixture.workingText(), "uncommitted edit\n")
             compare(commitFixture.commitCount(), 2)
+
+            click("reviewUnstagedButton")
+            tryVerify(function() { return appViewModel.patchDetails.state === "text" }, 10000)
+            click("switchPatchDirection")
+            tryVerify(function() {
+                return appViewModel.patchDetails.action === 2 && appViewModel.patchDetails.state === "text"
+            }, 10000)
+            click("patchHunkRow")
+            click("applyPatchHunk")
+            tryVerify(function() {
+                return !appViewModel.changesBusy && appViewModel.unstagedFiles.length === 0
+            }, 10000)
+            compare(commitFixture.workingText(), "second edit\n")
+            click("undoDiscardButton")
+            tryVerify(function() {
+                return !appViewModel.changesBusy && appViewModel.unstagedFiles.length === 1
+            }, 10000)
+            compare(commitFixture.workingText(), "uncommitted edit\n")
         }
     }
 }

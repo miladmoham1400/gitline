@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-04.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-014 branch from updated main and implement patch-based changes.
+- Active task — [GL-014](docs/tasks.md#gl-014)
+- Current owner — Milad
+- Working branch — codex/gl-014
+- Next step — Implement and verify file, hunk, and line patches and discard recovery.
 - Recorded blocker — None
 
 ## Task Status
@@ -28,7 +28,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-011](docs/tasks.md#gl-011) | DONE |
 | [GL-012](docs/tasks.md#gl-012) | DONE |
 | [GL-013](docs/tasks.md#gl-013) | DONE |
-| [GL-014](docs/tasks.md#gl-014) | TODO |
+| [GL-014](docs/tasks.md#gl-014) | IN_PROGRESS |
 | [GL-015](docs/tasks.md#gl-015) | TODO |
 | [GL-016](docs/tasks.md#gl-016) | TODO |
 | [GL-017](docs/tasks.md#gl-017) | TODO |

@@ -21,6 +21,12 @@ Rectangle {
     signal stageRequested(string path)
     signal unstageRequested(string path)
     signal commitRequested()
+    property var patchDetails: ({})
+    property bool discardCanUndo: false
+    signal patchRequested(string path, bool staged, bool discard)
+    signal patchClosed()
+    signal patchApplied(int level, int hunk, var lines)
+    signal discardUndoRequested()
 
     onVisibleChanged: if (visible && stateName === "ready") draftRequested()
     onRepositoryIdChanged: if (visible && stateName === "ready") draftRequested()
@@ -28,6 +34,7 @@ Rectangle {
     color: theme.surface
 
     ColumnLayout {
+        enabled: !changes.patchDetails.path
         anchors.fill: parent
         anchors.margins: changes.theme.gutter
         spacing: changes.theme.gap
@@ -100,6 +107,17 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 elide: Text.ElideMiddle
                                 color: changes.theme.text
+                            }
+                            ShellButton {
+                                theme: changes.theme
+                                objectName: section.stagingArea ? "reviewStagedButton" : "reviewUnstagedButton"
+                                label: qsTr("Review")
+                                enabled: changes.writable
+                                Accessible.name: qsTr("Review %1").arg(modelData.path)
+                                onTriggered: {
+                                    changes.forceActiveFocus()
+                                    changes.patchRequested(modelData.path, section.stagingArea, false)
+                                }
                             }
                             ShellButton {
                                 theme: changes.theme
@@ -209,6 +227,14 @@ Rectangle {
                     font.pixelSize: changes.theme.small
                 }
                 ShellButton {
+                    objectName: "undoDiscardButton"
+                    theme: changes.theme
+                    visible: changes.discardCanUndo
+                    enabled: changes.writable
+                    label: qsTr("Undo discard")
+                    onTriggered: { changes.forceActiveFocus(); changes.discardUndoRequested() }
+                }
+                ShellButton {
                     objectName: "commitChangesButton"
                     theme: changes.theme
                     label: changes.amending ? qsTr("Amend commit") : qsTr("Commit staged files")
@@ -218,5 +244,16 @@ Rectangle {
                 }
             }
         }
+    }
+
+    PatchReview {
+        anchors.fill: parent
+        visible: !!changes.patchDetails.path
+        theme: changes.theme
+        details: changes.patchDetails
+        writable: changes.writable
+        onClosed: changes.patchClosed()
+        onDirectionRequested: changes.patchRequested(changes.patchDetails.path, false, discard)
+        onApplied: changes.patchApplied(level, hunk, lines)
     }
 }

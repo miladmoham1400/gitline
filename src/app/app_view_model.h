@@ -32,6 +32,8 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QString commitDraft READ commitDraft NOTIFY commitDraftChanged)
     Q_PROPERTY(QString writeFeedback READ writeFeedback NOTIFY workingStatusChanged)
     Q_PROPERTY(bool writeError READ writeError NOTIFY workingStatusChanged)
+    Q_PROPERTY(QVariantMap patchDetails READ patchDetails NOTIFY patchChanged)
+    Q_PROPERTY(bool discardCanUndo READ discardCanUndo NOTIFY workingStatusChanged)
     Q_PROPERTY(QString backendVersion READ backendVersion CONSTANT)
     Q_PROPERTY(QString repositoryState READ repositoryState NOTIFY startupChanged)
     Q_PROPERTY(QString headSummary READ headSummary NOTIFY startupChanged)
@@ -92,6 +94,13 @@ public:
     QString writeFeedback() const;
     bool writeError() const;
 
+    Q_INVOKABLE void reviewPatch(const QString &path, bool staged, bool discard = false);
+    Q_INVOKABLE void closePatch();
+    Q_INVOKABLE void applyPatch(int level, int hunk, const QVariantList &lines);
+    Q_INVOKABLE void undoDiscard();
+    QVariantMap patchDetails() const;
+    bool discardCanUndo() const;
+
     QVariantList stagedFiles() const;
     QVariantList unstagedFiles() const;
     QString workingStatusState() const;
@@ -140,6 +149,7 @@ signals:
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
+    void patchChanged();
     void commitDraftChanged();
     void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
     void startupChanged();
@@ -160,7 +170,7 @@ private:
     void scanSearch(unsigned int generation);
     void applyRefresh(int id, const RefreshResult &result);
     quint64 enqueueWrite(int id, const WritePlan &plan);
-    void submitChangesPlan(WritePlan plan, bool commit);
+    void submitChangesPlan(WritePlan plan, bool commit, bool discard = false);
     void changePath(const QString &path, bool stage);
     void applyChangesWriteResult(const WriteResult &result);
 

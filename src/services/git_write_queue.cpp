@@ -32,6 +32,12 @@ bool matchesHead(const WriteTarget &target, const std::optional<ExpectedWriteHea
         && QString::fromStdString(snapshot->head.name) == expected->branch;
 }
 
+bool matchesPatch(const WriteTarget &target, const QString &executable, const std::optional<PatchGuard> &expected)
+{
+    return !expected || (!expected->fingerprint.isEmpty()
+        && readPatch(target, executable, expected->source).guard.fingerprint == expected->fingerprint);
+}
+
 } // namespace
 
 WriteTarget WriteTarget::fromPaths(const QString &directory, const QString &gitDirectory, const QString &commonDirectory, bool bare)
@@ -46,6 +52,24 @@ unsigned WriteTarget::affectedScopes(const WriteTarget &other, unsigned scopes) 
     if (gitDirectory == other.gitDirectory)
         return scopes | ((scopes & Refs) ? Head : 0u);
     return scopes & Refs ? Head | Refs : 0u;
+}
+
+GitCommand boundGitCommand(const WriteTarget &target, const QString &executable, const QStringList &arguments)
+{
+    GitCommand command;
+    command.executable = executable;
+    command.workingDirectory = target.directory;
+    command.arguments = arguments;
+    // Bind the command to the selected repository, even when GitLane was launched by Git.
+    for (const auto *name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
+                             "GIT_NAMESPACE", "GIT_QUARANTINE_PATH", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"})
+        command.environment.remove(QString::fromLatin1(name));
+    command.environment.insert(QStringLiteral("GIT_DIR"), target.gitDirectory);
+    command.environment.insert(QStringLiteral("GIT_COMMON_DIR"), target.commonDirectory);
+    if (!target.bare)
+        command.environment.insert(QStringLiteral("GIT_WORK_TREE"), target.directory);
+    return command;
 }
 
 WritePreview WriteOperation::preview() const
@@ -184,6 +208,10 @@ private:
                 deliver(job.target, {job.id, WriteState::StaleHead});
                 continue;
             }
+            if (!job.undo && !matchesPatch(job.target, job.executable, job.plan.patchGuard)) {
+                deliver(job.target, {job.id, WriteState::StalePatch});
+                continue;
+            }
             if (!job.undo && !job.plan.requiresRecovery)
                 break;
 
@@ -217,6 +245,10 @@ private:
             }
             if (!matchesHead(job.target, job.plan.expectedHead)) {
                 deliver(job.target, {job.id, WriteState::StaleHead, 0, -1, 0, job.journal});
+                continue;
+            }
+            if (!matchesPatch(job.target, job.executable, job.plan.patchGuard)) {
+                deliver(job.target, {job.id, WriteState::StalePatch, 0, -1, 0, job.journal});
                 continue;
             }
             lane.recoveryLock = std::move(lock);
@@ -271,21 +303,8 @@ private:
     static void startStep(Lane &lane)
     {
         const auto &step = lane.current.plan.steps.at(lane.completed);
-        GitCommand command;
-        command.executable = lane.current.executable;
-        command.workingDirectory = lane.current.target.directory;
-        command.arguments = step.arguments;
+        auto command = boundGitCommand(lane.current.target, lane.current.executable, step.arguments);
         command.input = step.input;
-
-        // Bind the command to the selected repository, even when GitLane was launched by Git.
-        for (const auto *name : {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-                                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
-                                 "GIT_NAMESPACE", "GIT_QUARANTINE_PATH", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"})
-            command.environment.remove(QString::fromLatin1(name));
-        command.environment.insert(QStringLiteral("GIT_DIR"), lane.current.target.gitDirectory);
-        command.environment.insert(QStringLiteral("GIT_COMMON_DIR"), lane.current.target.commonDirectory);
-        if (!lane.current.target.bare)
-            command.environment.insert(QStringLiteral("GIT_WORK_TREE"), lane.current.target.directory);
         lane.cli->start(command);
     }
 
