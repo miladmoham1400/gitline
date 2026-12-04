@@ -78,6 +78,7 @@ Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce
 Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
 Use the [write operation contract](docs/write-queue.md) and [recovery requirements](docs/recovery.md) when adding a Git mutation.
 Use the [staging workflow](docs/staging.md) to verify whole-file staging, templates, hooks, and commits.
+Use the [patch review workflow](docs/patches.md) for whole-file and partial changes.
 
 ## Graphify (optional)
 

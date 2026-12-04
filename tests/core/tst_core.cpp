@@ -583,6 +583,201 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray("resolved\n"));
     }
 
+    void appliesSelectedPatchesAndRestoresEachDiscardLevel()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        const QString path = "patch [literal].txt";
+        auto put = [&](const QByteArray &bytes) {
+            QFile file(root.filePath(path));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        auto get = [&] {
+            QFile file(root.filePath(path));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "core.autocrlf", "false"}));
+        QByteArray base;
+        for (int i = 1; i < 30; ++i)
+            base += "Line " + QByteArray::number(i) + "\r\n";
+        base += "Last line";
+        auto firstOnly = base;
+        firstOnly.replace("Line 3\r\n", "First replacement\r\n");
+        auto lastOnly = base;
+        lastOnly.replace("Last line", "Changed final line");
+        auto both = firstOnly;
+        both.replace("Last line", "Changed final line");
+        QVERIFY(put(base));
+        QVERIFY(fixtureGit(dir, {"add", "."}));
+        QVERIFY(fixtureGit(dir, {"commit", "-m", "Patch baseline"}));
+        QVERIFY(put(both));
+
+        const auto snapshot = core::readRepository(dir.toStdString());
+        QVERIFY(snapshot);
+        const auto target = WriteTarget::fromPaths(dir, QString::fromStdString(snapshot->gitDirectory),
+                                                       QString::fromStdString(snapshot->commonDirectory));
+        const auto git = QStandardPaths::findExecutable("git");
+        GitWriteQueue queue;
+        QSignalSpy finished(&queue, &GitWriteQueue::finished);
+        auto select = [](const PatchHunk &hunk) {
+            QVariantList ids;
+            for (const auto &line : hunk.lines)
+                if (line.id >= 0)
+                    ids << line.id;
+            return ids;
+        };
+
+        const auto stage = readPatch(target, git, {path, PatchAction::Stage});
+        QCOMPARE(stage.state, PatchPreview::State::Text);
+        QCOMPARE(stage.hunks.size(), 2);
+        QVERIFY(stage.raw.contains("\\ No newline at end of file"));
+        QVERIFY(patchPlan(stage, PatchLevel::Lines, -1, {99999}).steps.isEmpty());
+        const auto finalRows = select(stage.hunks.last());
+        QVERIFY(patchPlan(stage, PatchLevel::Lines, -1, {finalRows.last()}).steps.isEmpty());
+        queue.submit(target, git, patchPlan(stage, PatchLevel::Lines, -1, select(stage.hunks.last())));
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QByteArray index;
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        QCOMPARE(index, lastOnly);
+        QCOMPARE(get(), both);
+
+        const auto unstage = readPatch(target, git, {path, PatchAction::Unstage});
+        QCOMPARE(unstage.state, PatchPreview::State::Text);
+        queue.submit(target, git, patchPlan(unstage, PatchLevel::Hunk, 0, {}));
+        QTRY_COMPARE(finished.count(), 2);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        QCOMPARE(index, base);
+
+        const auto single = readPatch(target, git, {path, PatchAction::Stage});
+        const auto plus = std::find_if(single.hunks.first().lines.begin(), single.hunks.first().lines.end(),
+                                      [](const PatchLine &line) { return line.text.startsWith("+First replacement"); });
+        QVERIFY(plus != single.hunks.first().lines.end());
+        queue.submit(target, git, patchPlan(single, PatchLevel::Lines, -1, {plus->id}));
+        QTRY_COMPARE(finished.count(), 3);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        auto onlyAddition = base;
+        onlyAddition.replace("Line 3\r\n", "Line 3\r\nFirst replacement\r\n");
+        QCOMPARE(index, onlyAddition);
+        QCOMPARE(get(), both);
+        queue.submit(target, git, patchPlan(readPatch(target, git, {path, PatchAction::Unstage}),
+                                           PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), 4);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+
+        for (const auto level : {PatchLevel::Lines, PatchLevel::Hunk, PatchLevel::File}) {
+            const auto discard = readPatch(target, git, {path, PatchAction::Discard});
+            QCOMPARE(discard.state, PatchPreview::State::Text);
+            queue.submit(target, git, patchPlan(discard, level, 0,
+                level == PatchLevel::Lines ? select(discard.hunks.last()) : QVariantList{}));
+            const auto expectedCount = finished.count() + 1;
+            QTRY_COMPARE(finished.count(), expectedCount);
+            const auto result = finished.last().at(0).value<WriteResult>();
+            QCOMPARE(result.state, WriteState::Succeeded);
+            const auto expectedFile = level == PatchLevel::Lines ? firstOnly : level == PatchLevel::Hunk ? lastOnly : base;
+            QCOMPARE(get(), expectedFile);
+            QVERIFY(!result.recoveryId.isEmpty());
+            queue.undo(target, result.recoveryId);
+            QTRY_COMPARE(finished.count(), expectedCount + 1);
+            QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+            QCOMPARE(get(), both);
+        }
+
+        const auto stale = readPatch(target, git, {path, PatchAction::Discard});
+        QVERIFY(put("External edit"));
+        const auto previous = finished.count();
+        queue.submit(target, git, patchPlan(stale, PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), previous + 1);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::StalePatch);
+        QCOMPARE(get(), QByteArray("External edit"));
+
+        QVERIFY(put(both));
+        auto invalid = patchPlan(readPatch(target, git, {path, PatchAction::Discard}), PatchLevel::File, -1, {});
+        QVERIFY(!invalid.steps.isEmpty());
+        invalid.steps.first().input.replace("-Changed final line", "-Invalid final line");
+        queue.submit(target, git, invalid);
+        QTRY_COMPARE(finished.count(), previous + 2);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().exitCode, 1);
+        QCOMPARE(get(), both);
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        QCOMPARE(index, base);
+
+        const auto staleIndex = readPatch(target, git, {path, PatchAction::Stage});
+        QVERIFY(put("External staging\n"));
+        QVERIFY(fixtureGit(dir, {"--literal-pathspecs", "add", "--", path}));
+        QVERIFY(put(both));
+        queue.submit(target, git, patchPlan(staleIndex, PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), previous + 3);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::StalePatch);
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        QCOMPARE(index, QByteArray("External staging"));
+        QCOMPARE(get(), both);
+    }
+
+    void patchPreviewsGuardRenamesAndUnsupportedFiles()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "core.autocrlf", "false"}));
+        auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(root.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(put("old.txt", "rename me\n"));
+        QVERIFY(put("binary.bin", QByteArray("binary\0before", 13)));
+        QVERIFY(put("large.txt", "base\n"));
+        QVERIFY(fixtureGit(dir, {"add", "."}));
+        QVERIFY(fixtureGit(dir, {"commit", "-m", "Patch fixture"}));
+        QVERIFY(QFile::rename(root.filePath("old.txt"), root.filePath("new.txt")));
+        QVERIFY(put("binary.bin", QByteArray("binary\0after", 12)));
+        QVERIFY(put("large.txt", QByteArray(530000, 'a')));
+        const auto snapshot = core::readRepository(dir.toStdString());
+        QVERIFY(snapshot);
+        const auto target = WriteTarget::fromPaths(dir, QString::fromStdString(snapshot->gitDirectory),
+                                                       QString::fromStdString(snapshot->commonDirectory));
+        const auto git = QStandardPaths::findExecutable("git");
+        const auto deleted = readPatch(target, git, {"old.txt", PatchAction::Discard});
+        const auto added = readPatch(target, git, {"new.txt", PatchAction::Discard, true});
+        QCOMPARE(deleted.state, PatchPreview::State::WholeFileOnly);
+        QCOMPARE(added.state, PatchPreview::State::WholeFileOnly);
+        QVERIFY(patchPlan(deleted, PatchLevel::Hunk, 0, {}).steps.isEmpty());
+        QCOMPARE(readPatch(target, git, {"binary.bin", PatchAction::Stage}).state, PatchPreview::State::Binary);
+        QCOMPARE(readPatch(target, git, {"large.txt", PatchAction::Stage}).state, PatchPreview::State::Large);
+
+        GitWriteQueue queue;
+        QSignalSpy finished(&queue, &GitWriteQueue::finished);
+        queue.submit(target, git, patchPlan(added, PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFile::exists(root.filePath("new.txt")));
+        const auto removedDestination = finished.last().at(0).value<WriteResult>().recoveryId;
+        queue.submit(target, git, patchPlan(deleted, PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), 2);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QFile restored(root.filePath("old.txt"));
+        QVERIFY(restored.open(QIODevice::ReadOnly));
+        QCOMPARE(restored.readAll(), QByteArray("rename me\n"));
+        restored.close();
+        queue.undo(target, finished.last().at(0).value<WriteResult>().recoveryId);
+        QTRY_COMPARE(finished.count(), 3);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFile::exists(root.filePath("old.txt")));
+        queue.undo(target, removedDestination);
+        QTRY_COMPARE(finished.count(), 4);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QFile destination(root.filePath("new.txt"));
+        QVERIFY(destination.open(QIODevice::ReadOnly));
+        QCOMPARE(destination.readAll(), QByteArray("rename me\n"));
+    }
+
     void detectsGitVersionAndOptionalLfs()
     {
         gitlane::GitProbe probe;
@@ -1050,14 +1245,20 @@ private slots:
         connect(&probe, &QTimer::timeout, &view, [&] { maxGap = qMax(maxGap, heartbeat.restart()); });
 
         auto expect = [&](const char *scenario, int id, unsigned required, unsigned forbidden = 0,
-                          bool separateNativeNotifications = false) {
+                          bool separateNativeNotifications = false, int sharedRefTab = 0) {
             maxGap = 0;
             heartbeat.start();
             probe.start();
             const auto matches = [=](const auto &row) {
                 return row.at(0).toInt() == id && (row.at(1).toUInt() & required) == required;
             };
-            auto hasSample = [&] { return std::any_of(metrics.begin(), metrics.end(), matches); };
+            const auto matchesSharedRef = [sharedRefTab](const auto &row) {
+                return row.at(0).toInt() == sharedRefTab && (row.at(1).toUInt() & Refs);
+            };
+            auto hasSample = [&] {
+                return std::any_of(metrics.begin(), metrics.end(), matches)
+                    && (!sharedRefTab || std::any_of(metrics.begin(), metrics.end(), matchesSharedRef));
+            };
             QElapsedTimer timeout;
             timeout.start();
             while (!hasSample() && timeout.elapsed() < 5000)
@@ -1067,6 +1268,8 @@ private slots:
             const auto samples = static_cast<const QList<QList<QVariant>> &>(metrics);
             metrics.clear();
             QVERIFY2(std::any_of(samples.begin(), samples.end(), matches), scenario);
+            if (sharedRefTab)
+                QVERIFY2(std::any_of(samples.begin(), samples.end(), matchesSharedRef), scenario);
             for (const auto &row : samples) {
                 if (row.at(0).toInt() != id)
                     continue;
@@ -1122,7 +1325,8 @@ private slots:
 
         QVERIFY(fixtureGit(primary, {"commit", "-m", "Refresh completed write"}, nullptr, 978307300));
         view.gitWriteCompleted(primaryId, Head | Refs | Index);
-        expect("git-write-completion", primaryId, Head | Refs | Index, Worktree, true);
+        // Consume the linked tab's shared-ref update before starting its independent file edit.
+        expect("git-write-completion", primaryId, Head | Refs | Index, Worktree, true, linkedId);
         QVERIFY(view.stagedFiles().isEmpty());
 
         view.activateRepository(linkedId);

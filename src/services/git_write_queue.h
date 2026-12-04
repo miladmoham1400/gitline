@@ -1,6 +1,8 @@
 #pragma once
 
 #include "git_recovery.h"
+#include "git_patch.h"
+#include "git_cli.h"
 
 #include <QObject>
 #include <QStringList>
@@ -22,6 +24,8 @@ struct WriteTarget
                                  bool bare = false);
     unsigned affectedScopes(const WriteTarget &other, unsigned scopes) const;
 };
+
+GitCommand boundGitCommand(const WriteTarget &target, const QString &executable, const QStringList &arguments);
 
 struct WriteStep
 {
@@ -49,6 +53,7 @@ struct WritePlan
     RecoverySpec recovery;
     QString summary;
     std::optional<ExpectedWriteHead> expectedHead;
+    std::optional<PatchGuard> patchGuard;
 };
 
 struct WritePreview
@@ -70,7 +75,7 @@ struct WriteOperation
     WritePlan run() const;
 };
 
-enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead };
+enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead, StalePatch };
 
 struct WriteResult
 {

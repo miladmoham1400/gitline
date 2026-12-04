@@ -28,6 +28,12 @@ Shell {
     onStageRequested: appViewModel.stagePath(path)
     onUnstageRequested: appViewModel.unstagePath(path)
     onCommitRequested: appViewModel.submitCommit()
+    patchDetails: appViewModel.patchDetails
+    discardCanUndo: appViewModel.discardCanUndo
+    onPatchRequested: appViewModel.reviewPatch(path, staged, discard)
+    onPatchClosed: appViewModel.closePatch()
+    onPatchApplied: appViewModel.applyPatch(level, hunk, lines)
+    onDiscardUndoRequested: appViewModel.undoDiscard()
     graphModel: appViewModel.graphModel
     searchModel: appViewModel.searchModel
     searchActive: appViewModel.searchActive

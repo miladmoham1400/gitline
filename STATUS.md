@@ -6,7 +6,7 @@ Planning last updated on 2026-12-04.
 - Active task — None
 - Current owner — None
 - Working branch — main
-- Next step — Create the GL-014 branch from updated main and implement patch-based changes.
+- Next step — Create the GL-015 branch from updated main and implement branch and tag management.
 - Recorded blocker — None
 
 ## Task Status
@@ -28,7 +28,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-011](docs/tasks.md#gl-011) | DONE |
 | [GL-012](docs/tasks.md#gl-012) | DONE |
 | [GL-013](docs/tasks.md#gl-013) | DONE |
-| [GL-014](docs/tasks.md#gl-014) | TODO |
+| [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | TODO |
 | [GL-016](docs/tasks.md#gl-016) | TODO |
 | [GL-017](docs/tasks.md#gl-017) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-04 / Milad / GL-014 / codex/gl-014
+- Completed — Added review and whole-file, hunk, and line selection for stage, unstage, and discard in Changes. Git applies tracked index changes with cached patches and guards previews against stale file or index state. Discard requires a review and uses the existing recovery journal.
+- Verified — Core fixtures covered CRLF, missing final newline, single-line and hunk application, independent rename endpoints, binary and size limits, stale worktree and index edits, and malformed or invalid selections. File, hunk, and line discard were all undone in fixtures. Qt Quick exercised Review → discard → Undo at 680 × 580. Local core, Qt Quick, repository smoke, and the 10,000-file refresh benchmark passed.
+- CI and package — [Run 47296592595](https://github.com/miladmoham1400/gitline/actions/runs/47296592595) verified cross-platform checks. The local AppImage started at 23,124,472 download bytes and 61,104,536 extracted bytes.
+- Next step — Start [GL-015](docs/tasks.md#gl-015) from updated main on its own branch. The [patch workflow](docs/patches.md) documents the review UI, limits, and recovery.
+
+## Previous GL-013 Handoff
 
 - Date / owner / task / branch — 2026-12-04 / Milad / GL-013 / codex/gl-013
 - Completed — Connected whole-file stage and unstage, commit, amending, and template-backed per-tab drafts to the Changes panel. Commands use Git hooks and the recovery queue. Conflict index snapshots retain each stage so an undo can restore it independently of the resolved worktree file.

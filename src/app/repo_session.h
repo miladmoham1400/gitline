@@ -34,6 +34,16 @@ struct RepoSession
     quint64 changesWrite = 0;
     bool writingCommit = false;
     bool writingAmend = false;
+    bool writingDiscard = false;
+    bool writingPatch = false;
+    bool undoingDiscard = false;
+    QString lastDiscard;
+    QString patchPath;
+    QString patchError;
+    bool patchStaged = false;
+    int patchAction = 0;
+    quint64 patchRevision = 0;
+    std::shared_ptr<const PatchPreview> patch;
     QString selectedCommit;
     bool detailsPending = false;
     std::shared_ptr<const core::CommitDetails> details;
