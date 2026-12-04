@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-04.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-013](docs/tasks.md#gl-013)
-- Current owner — Milad
-- Working branch — codex/gl-013
-- Next step — Implement and verify the Changes panel workflows.
+- Active task — None
+- Current owner — None
+- Working branch — main
+- Next step — Create the GL-014 branch from updated main and implement patch-based changes.
 - Recorded blocker — None
 
 ## Task Status
@@ -27,7 +27,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-010](docs/tasks.md#gl-010) | DONE |
 | [GL-011](docs/tasks.md#gl-011) | DONE |
 | [GL-012](docs/tasks.md#gl-012) | DONE |
-| [GL-013](docs/tasks.md#gl-013) | IN_PROGRESS |
+| [GL-013](docs/tasks.md#gl-013) | DONE |
 | [GL-014](docs/tasks.md#gl-014) | TODO |
 | [GL-015](docs/tasks.md#gl-015) | TODO |
 | [GL-016](docs/tasks.md#gl-016) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-04 / Milad / GL-013 / codex/gl-013
+- Completed — Connected whole-file stage and unstage, commit, amending, and template-backed per-tab drafts to the Changes panel. Commands use Git hooks and the recovery queue. Conflict index snapshots retain each stage so an undo can restore it independently of the resolved worktree file.
+- Verified — The live Qt Quick fixture used keyboard activation at 680 × 580 and exercised stage, unstage, hook rejection, commit, and amend with a real repository. It verified that rejection preserves the draft and both file versions, and that commits include only staged content. Core tests covered unborn HEAD and conflict-stage undo. The clean local build passed 21 core and 17 Qt Quick checks.
+- CI and package — [Run 47293557216](https://github.com/miladmoham1400/gitline/actions/runs/47293557216) verified the cross-platform acceptance checks. The local AppImage started at 23,095,800 download bytes and 61,047,192 extracted bytes.
+- Next step — Start [GL-014](docs/tasks.md#gl-014) from updated main on its own branch. Use the [staging workflow](docs/staging.md) as the whole-file baseline.
+
+## Previous GL-012 Handoff
 
 - Date / owner / task / branch — 2026-12-04 / Milad / GL-012 / codex/gl-012
 - Completed — Added an operation preview, a persistent per-worktree journal, hidden backup refs, raw index snapshots with staged-object protection, and bounded snapshots of declared worktree paths. Protected plans stop when recovery preparation fails. Undo checks current state before changing it, and interrupted operations require a fresh reviewed fingerprint.
