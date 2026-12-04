@@ -1,0 +1,41 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QStringList>
+
+namespace gitlane {
+
+struct WriteTarget;
+struct RecoverySpec;
+
+struct RecoveryPreview
+{
+    QString id;
+    QString summary;
+    QString phase;
+    QByteArray observedState;
+    QStringList paths;
+    QStringList refs;
+};
+
+class GitRecovery
+{
+public:
+    explicit GitRecovery(const WriteTarget &target);
+
+    QString prepare(const QString &summary, unsigned scopes, const RecoverySpec &spec) const;
+    bool seal(const QString &id) const;
+    RecoveryPreview inspect(const QString &id) const;
+    QStringList entries() const;
+    bool restore(const QString &id, const QByteArray &observedState, unsigned &affected) const;
+    QString lockPath() const;
+
+private:
+    QJsonObject load(const QString &id) const;
+    bool save(const QString &id, const QJsonObject &record) const;
+    QJsonObject capture(unsigned scopes, const QStringList &paths, const QStringList &refs) const;
+
+    const WriteTarget &target_;
+};
+
+} // namespace gitlane

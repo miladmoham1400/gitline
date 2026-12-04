@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QLockFile>
 
 #include <algorithm>
 #include <deque>
@@ -42,14 +43,13 @@ WritePreview WriteOperation::preview() const
     unsigned scopes = 0;
     for (const auto &step : forward.steps)
         scopes |= step.scopes;
-    // Recovery is unavailable until GL-012 supplies and verifies recovery state.
-    return {summary, scopes, forward.requiresRecovery, false};
+    return {summary, scopes, forward.requiresRecovery, false, forward.recovery.paths, forward.recovery.refs};
 }
 
-WritePlan WriteOperation::undo() const
+WritePlan WriteOperation::run() const
 {
-    auto plan = recovery;
-    plan.requiresRecovery = true;
+    auto plan = forward;
+    plan.summary = summary;
     return plan;
 }
 
@@ -60,10 +60,6 @@ public:
 
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
-        if (plan.requiresRecovery) {
-            deliver(target, {id, WriteState::RecoveryRequired});
-            return;
-        }
         if (target.commonDirectory.isEmpty() || target.gitDirectory.isEmpty() || target.directory.isEmpty()
             || executable.isEmpty() || plan.steps.isEmpty()
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
@@ -73,11 +69,16 @@ public:
             return;
         }
 
-        auto &lane = lanes_[target.commonDirectory];
-        lane.waiting.push_back({id, target, executable, plan});
-        state(id, WriteState::Queued);
-        if (!lane.cli)
-            advance(target.commonDirectory);
+        enqueue({id, target, executable, plan, {}, {}, false});
+    }
+
+    void undo(quint64 id, const WriteTarget &target, const QString &journal, const QByteArray &observedState)
+    {
+        if (target.commonDirectory.isEmpty() || journal.isEmpty()) {
+            deliver(target, {id, WriteState::RecoveryRequired});
+            return;
+        }
+        enqueue({id, target, {}, {}, journal, observedState, true});
     }
 
     void cancel(quint64 id)
@@ -110,6 +111,9 @@ private:
         WriteTarget target;
         QString executable;
         WritePlan plan;
+        QString journal;
+        QByteArray observedState;
+        bool undo = false;
     };
 
     struct Lane
@@ -121,7 +125,18 @@ private:
         int progress = -1;
         unsigned affected = 0;
         bool cancelling = false;
+        std::unique_ptr<QLockFile> recoveryLock;
     };
+
+    void enqueue(Job job)
+    {
+        const auto key = job.target.commonDirectory;
+        auto &lane = lanes_[key];
+        state(job.id, WriteState::Queued);
+        lane.waiting.push_back(std::move(job));
+        if (!lane.cli)
+            advance(key);
+    }
 
     void state(quint64 id, WriteState value)
     {
@@ -142,16 +157,53 @@ private:
     void advance(const QString &key)
     {
         auto &lane = lanes_.at(key);
-        if (lane.waiting.empty()) {
-            lanes_.erase(key);
-            return;
+        lane.recoveryLock.reset();
+        while (true) {
+            if (lane.waiting.empty()) {
+                lanes_.erase(key);
+                return;
+            }
+            lane.current = std::move(lane.waiting.front());
+            lane.waiting.pop_front();
+            lane.completed = 0;
+            lane.affected = 0;
+            lane.progress = -1;
+            lane.cancelling = false;
+            const auto &job = lane.current;
+            if (!job.undo && !job.plan.requiresRecovery)
+                break;
+
+            GitRecovery recovery(job.target);
+            const auto lockPath = recovery.lockPath();
+            if (lockPath.isEmpty()) {
+                deliver(job.target, {job.id, WriteState::RecoveryRequired});
+                continue;
+            }
+            auto lock = std::make_unique<QLockFile>(lockPath);
+            lock->setStaleLockTime(0);
+            if (!lock->tryLock()) {
+                deliver(job.target, {job.id, WriteState::RecoveryRequired});
+                continue;
+            }
+            if (job.undo) {
+                state(job.id, WriteState::Running);
+                const bool success = recovery.restore(job.journal, job.observedState, lane.affected);
+                deliver(job.target, {job.id, success ? WriteState::Succeeded
+                                                     : lane.affected ? WriteState::PartialFailure : WriteState::RecoveryConflict,
+                                    0, -1, lane.affected, job.journal});
+                continue;
+            }
+            unsigned scopes = 0;
+            for (const auto &step : job.plan.steps)
+                scopes |= step.scopes;
+            lane.current.journal = recovery.prepare(job.plan.summary, scopes, job.plan.recovery);
+            if (lane.current.journal.isEmpty()) {
+                deliver(job.target, {job.id, WriteState::RecoveryRequired});
+                continue;
+            }
+            lane.recoveryLock = std::move(lock);
+            break;
         }
-        lane.current = std::move(lane.waiting.front());
-        lane.waiting.pop_front();
-        lane.completed = 0;
-        lane.affected = 0;
-        lane.progress = -1;
-        lane.cancelling = false;
         auto *cli = new GitCli(this);
         lane.cli = cli;
         connect(cli, &GitCli::started, this, [&lane] {
@@ -170,12 +222,15 @@ private:
                     return;
                 }
             }
-            const auto value = outcome != GitCli::Outcome::Success && outcome != GitCli::Outcome::Cancelled
+            auto value = outcome != GitCli::Outcome::Success && outcome != GitCli::Outcome::Cancelled
                 ? (lane.affected ? WriteState::PartialFailure : WriteState::Failed)
                 : outcome == GitCli::Outcome::Cancelled || lane.completed < lane.current.plan.steps.size()
                     ? WriteState::Cancelled
                 : WriteState::Succeeded;
-            deliver(lane.current.target, {lane.current.id, value, lane.completed, exitCode, lane.affected});
+            const auto &job = lane.current;
+            if (!job.journal.isEmpty() && !GitRecovery(job.target).seal(job.journal) && lane.affected)
+                value = WriteState::PartialFailure;
+            deliver(job.target, {job.id, value, lane.completed, exitCode, lane.affected, job.journal});
             lane.cli->deleteLater();
             lane.cli = nullptr;
             advance(key);
@@ -244,6 +299,31 @@ quint64 GitWriteQueue::submit(const WriteTarget &target, const QString &executab
 void GitWriteQueue::cancel(quint64 id)
 {
     QMetaObject::invokeMethod(worker_, [worker = worker_, id] { worker->cancel(id); }, Qt::QueuedConnection);
+}
+
+quint64 GitWriteQueue::undo(const WriteTarget &target, const QString &id, const QByteArray &observedState)
+{
+    const auto request = nextId_++;
+    QMetaObject::invokeMethod(worker_, [worker = worker_, request, target, id, observedState] {
+        worker->undo(request, target, id, observedState);
+    }, Qt::QueuedConnection);
+    return request;
+}
+
+void GitWriteQueue::inspect(const WriteTarget &target, const QString &id)
+{
+    QMetaObject::invokeMethod(worker_, [this, target, id] {
+        const auto preview = GitRecovery(target).inspect(id);
+        QMetaObject::invokeMethod(this, [this, preview] { emit recoveryInspected(preview); }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void GitWriteQueue::listRecovery(const WriteTarget &target)
+{
+    QMetaObject::invokeMethod(worker_, [this, target] {
+        const auto ids = target.commonDirectory.isEmpty() ? QStringList{} : GitRecovery(target).entries();
+        QMetaObject::invokeMethod(this, [this, target, ids] { emit recoveryListed(target, ids); }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 } // namespace gitlane

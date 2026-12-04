@@ -1,5 +1,7 @@
 #pragma once
 
+#include "git_recovery.h"
+
 #include <QObject>
 #include <QStringList>
 #include <QThread>
@@ -25,10 +27,18 @@ struct WriteStep
     unsigned scopes = 0;
 };
 
+struct RecoverySpec
+{
+    QStringList paths;
+    QStringList refs;
+};
+
 struct WritePlan
 {
     QVector<WriteStep> steps;
     bool requiresRecovery = true;
+    RecoverySpec recovery;
+    QString summary;
 };
 
 struct WritePreview
@@ -37,20 +47,20 @@ struct WritePreview
     unsigned scopes = 0;
     bool requiresRecovery = false;
     bool undoAvailable = false;
+    QStringList paths;
+    QStringList refs;
 };
 
 struct WriteOperation
 {
     QString summary;
     WritePlan forward;
-    WritePlan recovery;
 
     WritePreview preview() const;
-    const WritePlan &run() const { return forward; }
-    WritePlan undo() const;
+    WritePlan run() const;
 };
 
-enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired };
+enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict };
 
 struct WriteResult
 {
@@ -59,6 +69,7 @@ struct WriteResult
     int completedSteps = 0;
     int exitCode = -1;
     unsigned affectedScopes = 0;
+    QString recoveryId;
 };
 
 class GitWriteQueue final : public QObject
@@ -70,8 +81,13 @@ public:
     ~GitWriteQueue() override;
     quint64 submit(const WriteTarget &target, const QString &executable, const WritePlan &plan);
     void cancel(quint64 id);
+    quint64 undo(const WriteTarget &target, const QString &id, const QByteArray &observedState = {});
+    void inspect(const WriteTarget &target, const QString &id);
+    void listRecovery(const WriteTarget &target);
 
 signals:
+    void recoveryInspected(const gitlane::RecoveryPreview &preview);
+    void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void stateChanged(quint64 id, gitlane::WriteState state);
     void progressChanged(quint64 id, int percent);
     void finished(const gitlane::WriteResult &result);
