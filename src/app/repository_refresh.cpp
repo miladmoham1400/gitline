@@ -88,6 +88,8 @@ private:
     {
         if (names.isEmpty())
             return;
+        for (const auto &name : names)
+            observed_.insert(name, stamp(QFileInfo(name)));
         const auto failed = addPaths(names);
         const QSet<QString> unavailable(failed.begin(), failed.end());
         for (const auto &name : names) {
@@ -109,8 +111,10 @@ private:
         const auto removeRegistered = removed & registered;
         if (!removeRegistered.isEmpty())
             removePaths(removeRegistered.values());
-        for (const auto &name : removed)
+        for (const auto &name : removed) {
             missed_.remove(name);
+            observed_.remove(name);
+        }
         watch((wanted - current).values());
     }
 
@@ -155,10 +159,23 @@ private:
         reconcile(wanted, QSet<QString>(old.begin(), old.end()));
     }
 
-    static QPair<qint64, qint64> stamp(const QFileInfo &info)
+    struct Stamp
     {
-        return info.exists() ? qMakePair(info.lastModified().toMSecsSinceEpoch(), info.size())
-                             : qMakePair(qint64(-1), qint64(-1));
+        qint64 modified = -1;
+        qint64 metadata = -1;
+        qint64 size = -1;
+
+        bool operator==(const Stamp &other) const
+        {
+            return modified == other.modified && metadata == other.metadata && size == other.size;
+        }
+        bool operator!=(const Stamp &other) const { return !(*this == other); }
+    };
+
+    static Stamp stamp(const QFileInfo &info)
+    {
+        return info.exists() ? Stamp{info.lastModified().toMSecsSinceEpoch(),
+                                     info.metadataChangeTime().toMSecsSinceEpoch(), info.size()} : Stamp{};
     }
 
     unsigned metadataScope(const QString &item) const
@@ -173,6 +190,18 @@ private:
 
     void changed(const QString &item, bool directory)
     {
+        const QFileInfo changedPath(item);
+        // Some native backends report access or repeated notifications for the
+        // same snapshot. Reading Git status must not schedule another scan.
+        const auto current = stamp(changedPath);
+        const auto previous = observed_.constFind(item);
+        if (previous != observed_.cend() && *previous == current)
+            return;
+        if (changedPath.exists())
+            observed_.insert(item, current);
+        else
+            observed_.remove(item);
+
         RefreshRequest request;
         bool metadata = false;
         if (item == git_ || item == common_) {
@@ -212,10 +241,11 @@ private:
     std::function<void(RefreshRequest)> notify_;
     struct MissedWatch
     {
-        QPair<qint64, qint64> value;
+        Stamp value;
         bool directory;
     };
-    QHash<QString, QPair<qint64, qint64>> stamps_;
+    QHash<QString, Stamp> stamps_;
+    QHash<QString, Stamp> observed_;
     QHash<QString, MissedWatch> missed_;
 };
 

@@ -1,12 +1,12 @@
 # GitLane Project Status
 
-Planning last updated on 2026-12-03.
+Planning last updated on 2026-12-04.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
 - Active task — None
 - Current owner — None
 - Working branch — main
-- Next step — Create the GL-011 branch from updated main and connect the write queue to scoped refresh.
+- Next step — Create the GL-012 branch from updated main and implement recovery infrastructure.
 - Recorded blocker — None
 
 ## Task Status
@@ -25,7 +25,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-008](docs/tasks.md#gl-008) | DONE |
 | [GL-009](docs/tasks.md#gl-009) | DONE |
 | [GL-010](docs/tasks.md#gl-010) | DONE |
-| [GL-011](docs/tasks.md#gl-011) | TODO |
+| [GL-011](docs/tasks.md#gl-011) | DONE |
 | [GL-012](docs/tasks.md#gl-012) | TODO |
 | [GL-013](docs/tasks.md#gl-013) | TODO |
 | [GL-014](docs/tasks.md#gl-014) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-04 / Milad / GL-011 / codex/gl-011
+- Completed — Added an off-UI-thread FIFO queue keyed by the canonical common Git directory. Linked worktrees share a lane. The queue publishes operation progress, completion, queued and cooperative cancellation, and partial failure. The ViewModel routes possible mutations to existing scoped refresh. The preview, run, and undo contract defaults to requiring recovery and keeps destructive plans and undo gated until GL-012.
+- Verified — Queue tests covered canonical aliases, unrelated repositories running independently, shared refs, pending and active cancellation, partial failure, and launch failure. A real Git integration created a shared ref in both tab snapshots and staged a file only in the target worktree. Local core, Qt Quick, repository smoke, and all eight 10,000-file refresh scenarios passed. The AppImage smoke passed at 23,058,936 download bytes and 60,948,888 extracted bytes.
+- CI — [Run 47289384792](https://github.com/miladmoham1400/gitline/actions/runs/47289384792) verified the write queue and refresh checks. See the [operation contract](docs/write-queue.md) for cancellation boundaries and recovery gating.
+- Next step — Start [GL-012](docs/tasks.md#gl-012) from updated main on its own branch. No GL-012 implementation began in this turn.
+
+## Previous GL-010 Handoff
 
 - Date / owner / task / branch — 2026-12-03 / Milad / GL-010 / codex/gl-010
 - Completed — Added live staged and unstaged status, independent worktree/HEAD/refs/index refresh scopes, path-based application updates, and a per-worktree 150 ms trailing debounce. Git scans run off the UI thread, and superseded results are discarded. The write completion hook is ready for the GL-011 queue.

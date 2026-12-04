@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_reader.h"
+#include "git_write_queue.h"
 
 #include <QString>
 
@@ -16,6 +17,7 @@ struct RepoSession
     bool loading = true;
     bool sidebarVisible = true;
     QString settingsKey;
+    WriteTarget writeTarget;
     std::shared_ptr<const core::RepositorySnapshot> snapshot;
     std::size_t graphPageIndex = 0;
     bool graphPending = false;

@@ -31,6 +31,7 @@ public:
     void cancel();
 
 signals:
+    void started();
     void standardOutput(const QByteArray &bytes);
     void standardError(const QByteArray &bytes);
     void progress(int percent);

@@ -15,6 +15,7 @@ GitCli::GitCli(QObject *parent)
 
     connect(process_, &QProcess::started, this, [this] {
         process_->closeWriteChannel();
+        emit started();
         if (stopping_ != Outcome::Success)
             process_->kill();
     });
