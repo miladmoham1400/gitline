@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-04.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-012](docs/tasks.md#gl-012)
-- Current owner — Milad
-- Working branch — codex/gl-012
-- Next step — Implement and verify the persistent recovery journal.
+- Active task — None
+- Current owner — None
+- Working branch — main
+- Next step — Create the GL-013 branch from updated main and implement staging and commits.
 - Recorded blocker — None
 
 ## Task Status
@@ -26,7 +26,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-009](docs/tasks.md#gl-009) | DONE |
 | [GL-010](docs/tasks.md#gl-010) | DONE |
 | [GL-011](docs/tasks.md#gl-011) | DONE |
-| [GL-012](docs/tasks.md#gl-012) | IN_PROGRESS |
+| [GL-012](docs/tasks.md#gl-012) | DONE |
 | [GL-013](docs/tasks.md#gl-013) | TODO |
 | [GL-014](docs/tasks.md#gl-014) | TODO |
 | [GL-015](docs/tasks.md#gl-015) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-04 / Milad / GL-012 / codex/gl-012
+- Completed — Added an operation preview, a persistent per-worktree journal, hidden backup refs, raw index snapshots with staged-object protection, and bounded snapshots of declared worktree paths. Protected plans stop when recovery preparation fails. Undo checks current state before changing it, and interrupted operations require a fresh reviewed fingerprint.
+- Verified — Integration tests blocked an unsafe path and an occupied index lock, ran a real destructive reset in a disposable repository, checked commit and index-tree backup refs, rejected external file and ref edits, and restored the index byte-for-byte, the exact file contents, and HEAD. A subprocess exited abruptly after preparation and the restarted queue required a fresh confirmation before restoring it.
+- CI and package — [Run 47291329861](https://github.com/miladmoham1400/gitline/actions/runs/47291329861) ran the cross-platform acceptance checks. Local core, Qt Quick, repository smoke, and AppImage smoke passed. The AppImage measured 23,087,608 download bytes and 61,022,616 extracted bytes.
+- Next step — Start [GL-013](docs/tasks.md#gl-013) from updated main on its own branch and use the [recovery contract](docs/recovery.md) for protected writes. GL-013 implementation has not started.
+
+## Previous GL-011 Handoff
 
 - Date / owner / task / branch — 2026-12-04 / Milad / GL-011 / codex/gl-011
 - Completed — Added an off-UI-thread FIFO queue keyed by the canonical common Git directory. Linked worktrees share a lane. The queue publishes operation progress, completion, queued and cooperative cancellation, and partial failure. The ViewModel routes possible mutations to existing scoped refresh. The preview, run, and undo contract defaults to requiring recovery and keeps destructive plans and undo gated until GL-012.
