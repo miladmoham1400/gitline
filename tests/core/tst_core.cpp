@@ -750,7 +750,9 @@ private slots:
     {
         using namespace gitlane;
         const bool benchmark = qEnvironmentVariableIsSet("GITLANE_REFRESH_BENCHMARK");
-        const int fileCount = benchmark ? 10000 : 100;
+        // Keep the portable functional fixture below macOS's per-process watch
+        // descriptor budget. The separate Linux timing gate still uses 10,000 files.
+        const int fileCount = benchmark ? 10000 : 30;
         QTemporaryDir root;
         QVERIFY(root.isValid());
         const auto primary = root.filePath("primary");
@@ -813,17 +815,17 @@ private slots:
             while (!hasSample() && timeout.elapsed() < 5000)
                 metrics.wait(static_cast<int>(5000 - timeout.elapsed()));
             QVERIFY2(hasSample(), scenario);
-            QTest::qWait(210);
+            QTest::qWait(benchmark ? 210 : 700);
             probe.stop();
             for (const auto &row : metrics) {
                 if (row.at(0).toInt() != id)
                     continue;
                 const auto scopes = row.at(1).toUInt();
-                QVERIFY2((scopes & required) == required && !(scopes & forbidden), scenario);
                 const auto debounce = row.at(2).toLongLong();
                 const auto elapsed = row.at(3).toLongLong();
                 qInfo().noquote() << "REFRESH" << scenario << "scopes" << scopes << "debounce_ms" << debounce
                                   << "execution_ms" << elapsed << "heartbeat_max_gap_ms" << maxGap;
+                QVERIFY2((scopes & required) == required && !(scopes & forbidden), scenario);
                 QVERIFY2(debounce >= RefreshSchedule::debounceMs, scenario);
                 if (benchmark) {
                     QVERIFY2(elapsed < 100, scenario);
