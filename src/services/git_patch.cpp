@@ -119,6 +119,9 @@ QByteArray assemble(const PatchPreview &preview, PatchLevel level, int selectedH
         int oldSize = 0;
         int newSize = 0;
         bool changed = false;
+        bool oldEnded = false;
+        bool newEnded = false;
+        bool valid = true;
         QByteArray body;
         for (const auto &line : hunk.lines) {
             auto text = line.text;
@@ -129,14 +132,22 @@ QByteArray assemble(const PatchPreview &preview, PatchLevel level, int selectedH
             if (!select && text.startsWith('-'))
                 text[0] = ' ';
             changed |= select;
-            oldSize += !text.startsWith('+');
-            newSize += !text.startsWith('-');
+            const bool oldSide = !text.startsWith('+');
+            const bool newSide = !text.startsWith('-');
+            valid &= !(oldSide && oldEnded) && !(newSide && newEnded);
+            oldSize += oldSide;
+            newSize += newSide;
             body += text + '\n';
-            if (!line.marker.isEmpty())
+            if (!line.marker.isEmpty()) {
                 body += line.marker + '\n';
+                oldEnded |= oldSide;
+                newEnded |= newSide;
+            }
         }
         if (!changed)
             continue;
+        if (!valid)
+            return {};
         const int oldBoundary = oldSize == 0 ? hunk.oldStart : hunk.oldStart - 1;
         const int newStart = oldBoundary + offset + (newSize != 0);
         result += "@@ -" + QByteArray::number(hunk.oldStart) + ',' + QByteArray::number(oldSize)

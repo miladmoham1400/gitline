@@ -35,9 +35,11 @@ struct RepoSession
     bool writingCommit = false;
     bool writingAmend = false;
     bool writingDiscard = false;
+    bool writingPatch = false;
     bool undoingDiscard = false;
     QString lastDiscard;
     QString patchPath;
+    QString patchError;
     bool patchStaged = false;
     int patchAction = 0;
     quint64 patchRevision = 0;

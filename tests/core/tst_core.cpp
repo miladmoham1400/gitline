@@ -635,6 +635,8 @@ private slots:
         QCOMPARE(stage.hunks.size(), 2);
         QVERIFY(stage.raw.contains("\\ No newline at end of file"));
         QVERIFY(patchPlan(stage, PatchLevel::Lines, -1, {99999}).steps.isEmpty());
+        const auto finalRows = select(stage.hunks.last());
+        QVERIFY(patchPlan(stage, PatchLevel::Lines, -1, {finalRows.last()}).steps.isEmpty());
         queue.submit(target, git, patchPlan(stage, PatchLevel::Lines, -1, select(stage.hunks.last())));
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
@@ -704,6 +706,17 @@ private slots:
         QCOMPARE(get(), both);
         QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
         QCOMPARE(index, base);
+
+        const auto staleIndex = readPatch(target, git, {path, PatchAction::Stage});
+        QVERIFY(put("External staging\n"));
+        QVERIFY(fixtureGit(dir, {"--literal-pathspecs", "add", "--", path}));
+        QVERIFY(put(both));
+        queue.submit(target, git, patchPlan(staleIndex, PatchLevel::File, -1, {}));
+        QTRY_COMPARE(finished.count(), previous + 3);
+        QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::StalePatch);
+        QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+        QCOMPARE(index, QByteArray("External staging"));
+        QCOMPARE(get(), both);
     }
 
     void patchPreviewsGuardRenamesAndUnsupportedFiles()
@@ -713,6 +726,7 @@ private slots:
         QVERIFY(root.isValid());
         const auto dir = root.path();
         QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "core.autocrlf", "false"}));
         auto put = [&](const QString &name, const QByteArray &bytes) {
             QFile file(root.filePath(name));
             return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();

@@ -553,7 +553,7 @@ QVariantMap AppViewModel::patchDetails() const
         lines = session->patch->display();
     }
     return {{"path", session->patchPath}, {"staged", session->patchStaged},
-            {"action", session->patchAction}, {"state", state}, {"lines", lines}};
+            {"action", session->patchAction}, {"state", state}, {"lines", lines}, {"error", session->patchError}};
 }
 
 void AppViewModel::reviewPatch(const QString &path, bool staged, bool discard)
@@ -572,6 +572,7 @@ void AppViewModel::reviewPatch(const QString &path, bool staged, bool discard)
     const auto target = session->writeTarget;
     const auto executable = writeGitExecutable_;
     session->patchPath = path;
+    session->patchError.clear();
     session->patchStaged = staged;
     session->patchAction = int(action);
     session->patch.reset();
@@ -604,12 +605,15 @@ void AppViewModel::applyPatch(int level, int hunk, const QVariantList &lines)
 {
     if (!changesWritable() || level < int(PatchLevel::File) || level > int(PatchLevel::Lines))
         return;
-    const auto *session = activeSession();
+    auto session = findSession(sessions_, activeId_);
     if (!session->patch)
         return;
     auto plan = patchPlan(*session->patch, static_cast<PatchLevel>(level), hunk, lines);
-    if (plan.steps.isEmpty())
+    if (plan.steps.isEmpty()) {
+        session->patchError = tr("This selection cannot form a safe patch. Select the complete replacement or hunk.");
+        emit patchChanged();
         return;
+    }
     const bool discard = session->patch->guard.source.action == PatchAction::Discard;
     plan.expectedHead = expectedHead(*session->snapshot);
     closePatch();
@@ -629,6 +633,7 @@ void AppViewModel::undoDiscard()
     auto session = findSession(sessions_, activeId_);
     session->writingCommit = false;
     session->writingDiscard = false;
+    session->writingPatch = false;
     session->undoingDiscard = true;
     session->writeError = false;
     session->writeFeedback = tr("Undoing discard…");
@@ -641,6 +646,7 @@ void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
     auto session = findSession(sessions_, activeId_);
     session->writingCommit = commit;
     session->writingDiscard = discard;
+    session->writingPatch = plan.patchGuard.has_value();
     session->undoingDiscard = false;
     session->writingAmend = commit && session->amendCommit;
     session->writeError = false;
@@ -686,6 +692,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->writeFeedback = tr("Undo stopped because the repository changed after the discard.");
     } else if (result.state == WriteState::StaleHead) {
         session->writeFeedback = tr("HEAD changed. Review the current branch and try again.");
+    } else if (session->writingPatch) {
+        session->writeFeedback = tr("Git rejected the patch. Review the current diff and try again.");
     } else {
         session->writeFeedback = session->writingCommit
             ? tr("Commit could not be completed. Check the message, Git hooks, signing, or Git configuration.")

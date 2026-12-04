@@ -70,15 +70,15 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: !review.partial || review.details.action === 2
-            color: theme.muted
+            visible: !!review.details.error || !review.partial || review.details.action === 2
+            color: review.details.error ? theme.danger : theme.muted
             wrapMode: Text.Wrap
-            text: review.details.state === "loading" ? qsTr("Reading diff…")
+            text: review.details.error || (review.details.state === "loading" ? qsTr("Reading diff…")
                 : review.details.state === "large" ? qsTr("This diff exceeds the patch preview limit.")
                 : review.details.state === "binary" ? qsTr("Binary files cannot be edited as patches.")
                 : review.details.state === "whole" ? qsTr("Apply this change as a whole file.")
                 : review.details.state === "unavailable" ? qsTr("No supported patch is available.")
-                : qsTr("Review what will change in the working tree before discarding.")
+                : qsTr("Review what will change in the working tree before discarding."))
         }
 
         ListView {
