@@ -407,6 +407,9 @@ private slots:
         QByteArray backup;
         QVERIFY(fixtureGit(dir, {"rev-parse", "refs/gitlane/backup/" + result.recoveryId + "/0"}, &backup));
         QCOMPARE(backup, head);
+        QByteArray stagedBackup;
+        QVERIFY(fixtureGit(dir, {"show", "refs/gitlane/backup/" + result.recoveryId + "/2:tracked.txt"}, &stagedBackup));
+        QCOMPARE(stagedBackup, QByteArray("staged"));
         QCOMPARE(get("untracked.txt"), QByteArray("parent version"));
         const auto resetIndex = get(".git/index");
 

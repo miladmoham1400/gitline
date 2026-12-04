@@ -179,6 +179,8 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
     const auto repo = openRepository(target_);
     if (!repo || !lib.initialized)
         return {};
+    if (QFileInfo::exists(QDir(target_.gitDirectory).filePath("HEAD.lock")))
+        return {};
     qint64 budget = snapshotLimit;
     QJsonObject files;
     const auto head = fileState(QDir(target_.gitDirectory).filePath("HEAD"), budget);
@@ -241,6 +243,18 @@ QString GitRecovery::prepare(const QString &summary, unsigned scopes, const Reco
     const auto refs = before.value("refs").toObject();
     for (const auto &oid : refs)
         add(oid.toString());
+    if ((scopes & Index) && before.value("files").toObject().value("index").toObject().value("present").toBool()) {
+        // The raw index preserves staging metadata. A tree ref separately keeps
+        // staged blobs reachable even after a later Git garbage collection.
+        git_index *raw = nullptr;
+        if (git_repository_index(&raw, repo.get()) != 0)
+            return {};
+        const std::unique_ptr<git_index, decltype(&git_index_free)> index(raw, git_index_free);
+        git_oid tree{};
+        if (git_index_read(index.get(), 1) != 0 || git_index_write_tree_to(&tree, index.get(), repo.get()) != 0)
+            return {};
+        add(QString::fromStdString(core::detail::oidText(&tree)));
+    }
     QJsonObject record{{"version", 1}, {"phase", "preparing"}, {"summary", summary},
         {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}, {"gitDirectory", target_.gitDirectory},
         {"scopes", int(scopes)}, {"paths", QJsonArray::fromStringList(spec.paths)},
@@ -300,7 +314,10 @@ bool GitRecovery::save(const QString &id, const QJsonObject &record) const
 QStringList GitRecovery::entries() const
 {
     QStringList ids;
-    const auto files = QDir(journalDirectory(target_)).entryList({"*.json"}, QDir::Files, QDir::Time);
+    const auto directory = journalDirectory(target_);
+    if (directory.isEmpty())
+        return ids;
+    const auto files = QDir(directory).entryList({"*.json"}, QDir::Files, QDir::Time);
     for (const auto &file : files) {
         const auto id = file.chopped(5);
         if (!load(id).isEmpty())
