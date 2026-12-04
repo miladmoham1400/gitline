@@ -140,7 +140,7 @@ Rectangle {
                 ShellButton {
                     theme: changes.theme
                     objectName: "amendCommitButton"
-                    enabled: changes.amendAvailable && changes.writable
+                    enabled: changes.writable && (changes.amendAvailable || changes.amending)
                     selected: changes.amending
                     label: qsTr("Amend")
                     Accessible.role: Accessible.CheckBox
@@ -213,7 +213,7 @@ Rectangle {
                     theme: changes.theme
                     label: changes.amending ? qsTr("Amend commit") : qsTr("Commit staged files")
                     enabled: changes.writable && changes.draft.trim().length > 0
-                        && (changes.amending || changes.staged.length > 0)
+                        && (changes.amending ? changes.amendAvailable : changes.staged.length > 0)
                     onTriggered: changes.commitRequested()
                 }
             }
