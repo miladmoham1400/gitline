@@ -75,6 +75,10 @@ public:
     QVariantList unstagedFiles() const;
     QString workingStatusState() const;
     void gitWriteCompleted(int id, unsigned scopes) { refresh_.gitWriteCompleted(id, scopes); }
+    WritePreview previewWrite(const WriteOperation &operation) const { return operation.preview(); }
+    quint64 runWrite(int id, const WriteOperation &operation);
+    quint64 undoWrite(int id, const WriteOperation &operation);
+    void cancelWrite(quint64 id) { writes_.cancel(id); }
     QString backendVersion() const;
     QString repositoryState() const;
     QString headSummary() const;
@@ -107,6 +111,9 @@ public:
     bool startupDone() const;
 
 signals:
+    void writeStateChanged(quint64 id, gitlane::WriteState state);
+    void writeProgressChanged(quint64 id, int percent);
+    void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
     void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
     void startupChanged();
@@ -126,10 +133,12 @@ private:
     void requestGraphPage(int id);
     void scanSearch(unsigned int generation);
     void applyRefresh(int id, const RefreshResult &result);
+    quint64 enqueueWrite(int id, const WritePlan &plan);
 
     QThread workerThread_;
     RepositoryWorker *worker_;
     RepositoryRefresh refresh_;
+    GitWriteQueue writes_;
     std::vector<RepoSession> sessions_;
     GraphListModel graphModel_;
     GraphListModel searchModel_;
@@ -142,6 +151,7 @@ private:
     int activeId_ = 0;
     int nextId_ = 1;
     QString graphGitExecutable_;
+    QString writeGitExecutable_;
     bool gitProbeDone_ = false;
     bool gitAvailable_ = false;
 };

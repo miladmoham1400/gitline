@@ -150,6 +150,191 @@ private slots:
         QCOMPARE(finished.takeFirst()[0].value<GitCli::Outcome>(), GitCli::Outcome::TimedOut);
     }
 
+    void writeQueueSerializesCanonicalTargets()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto primary = root.filePath("primary");
+        const auto linked = root.filePath("linked");
+        const auto unrelated = root.filePath("unrelated");
+        QVERIFY(QDir().mkpath(primary));
+        QVERIFY(QDir().mkpath(unrelated));
+        QVERIFY(fixtureGit(primary, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(primary, {"commit", "--allow-empty", "-m", "Queue fixture"}));
+        QVERIFY(fixtureGit(primary, {"worktree", "add", "-b", "linked", linked}));
+        QVERIFY(fixtureGit(unrelated, {"init", "-b", "main"}));
+
+        const auto target = [](const QString &directory) {
+            const auto snapshot = core::readRepository(directory.toUtf8().toStdString());
+            return snapshot ? WriteTarget::fromPaths(directory, QString::fromStdString(snapshot->gitDirectory),
+                                                       QString::fromStdString(snapshot->commonDirectory)) : WriteTarget{};
+        };
+        const auto first = target(primary);
+        const auto alias = target(primary + "/../primary");
+        const auto second = target(linked);
+        const auto other = target(unrelated);
+        QVERIFY(!first.commonDirectory.isEmpty());
+        QCOMPARE(first.commonDirectory, alias.commonDirectory);
+        QCOMPARE(first.commonDirectory, second.commonDirectory);
+        QVERIFY(first.gitDirectory != second.gitDirectory);
+        QVERIFY(first.commonDirectory != other.commonDirectory);
+        QCOMPARE(first.affectedScopes(second, Refs | Index | Worktree), unsigned(Head | Refs));
+        QCOMPARE(first.affectedScopes(other, All), 0u);
+
+        GitWriteQueue queue;
+        QSignalSpy finished(&queue, &GitWriteQueue::finished);
+        QSignalSpy states(&queue, &GitWriteQueue::stateChanged);
+        QSignalSpy progress(&queue, &GitWriteQueue::progressChanged);
+        QVector<unsigned> changes;
+        connect(&queue, &GitWriteQueue::repositoryChanged, &queue,
+                [&](const WriteTarget &, unsigned scopes) { changes.push_back(scopes); });
+        const auto executable = QCoreApplication::applicationFilePath();
+        auto step = [&](const QString &name, const QString &mode, unsigned scopes) {
+            return WriteStep{{"--fixture-write", root.path(), name, mode}, scopes};
+        };
+        const auto safePlan = [](QVector<WriteStep> steps) { return WritePlan{std::move(steps), false}; };
+        const auto started = [&](const QString &name) { return QFile::exists(root.filePath(name + ".began")); };
+        const auto release = [&](const QString &name) {
+            QFile file(root.filePath(name + ".release"));
+            return file.open(QIODevice::WriteOnly);
+        };
+        const auto sawState = [&](quint64 id, WriteState state) {
+            return std::any_of(states.begin(), states.end(), [=](const auto &row) {
+                return row[0].toULongLong() == id && row[1].template value<WriteState>() == state;
+            });
+        };
+        const auto result = [&](quint64 id) {
+            for (const auto &row : finished) {
+                const auto item = row[0].value<WriteResult>();
+                if (item.id == id)
+                    return item;
+            }
+            return WriteResult{};
+        };
+
+        const auto running = queue.submit(first, executable, safePlan({step("first", "hold", Index), step("discarded", "ok", Worktree)}));
+        const auto cancelled = queue.submit(alias, executable, safePlan({step("queued-cancel", "ok", Index)}));
+        const auto sameRepo = queue.submit(alias, executable, safePlan({step("same", "ok", Index)}));
+        const auto sharedRefs = queue.submit(second, executable, safePlan({step("linked", "ok", Refs), step("failure", "fail", Worktree)}));
+        const auto independent = queue.submit(other, executable, safePlan({step("other", "ok", Index)}));
+        QTRY_VERIFY(started("first"));
+        QTRY_VERIFY(result(independent).id);
+        QCOMPARE(result(independent).state, WriteState::Succeeded);
+        QVERIFY(!started("same"));
+        QVERIFY(!started("linked"));
+
+        queue.cancel(cancelled);
+        queue.cancel(running);
+        QTRY_VERIFY(sawState(running, WriteState::Cancelling));
+        QTRY_VERIFY(result(cancelled).id);
+        QCOMPARE(result(cancelled).state, WriteState::Cancelled);
+        QCOMPARE(result(cancelled).affectedScopes, 0u);
+        QVERIFY(!started("queued-cancel"));
+        QVERIFY(!started("same"));
+        QVERIFY(release("first"));
+
+        QTRY_VERIFY(result(sharedRefs).id);
+        QCOMPARE(result(running).state, WriteState::Cancelled);
+        QCOMPARE(result(running).completedSteps, 1);
+        QCOMPARE(result(running).affectedScopes, unsigned(Index));
+        QVERIFY(!started("discarded"));
+        QCOMPARE(result(sameRepo).state, WriteState::Succeeded);
+        QCOMPARE(result(sharedRefs).state, WriteState::PartialFailure);
+        QCOMPARE(result(sharedRefs).exitCode, 7);
+        QCOMPARE(result(sharedRefs).completedSteps, 1);
+        QCOMPARE(result(sharedRefs).affectedScopes, unsigned(Refs | Worktree));
+        QVERIFY(std::any_of(progress.begin(), progress.end(), [=](const auto &row) {
+            return row[0].toULongLong() == running && row[1].toInt() == 21;
+        }));
+        QCOMPARE(changes.size(), 4);
+        QStringList starts;
+        for (const auto &row : states)
+            if (row.at(1).value<WriteState>() == WriteState::Running && row.at(0).toULongLong() != independent)
+                starts << QString::number(row.at(0).toULongLong());
+        const QStringList expected{QString::number(running), QString::number(sameRepo), QString::number(sharedRefs)};
+        QCOMPARE(starts, expected);
+
+        const auto missing = queue.submit(first, executable + ".missing", safePlan({step("missing", "ok", Index)}));
+        QTRY_VERIFY(result(missing).id);
+        QCOMPARE(result(missing).state, WriteState::Failed);
+        QCOMPARE(result(missing).affectedScopes, 0u);
+        QCOMPARE(changes.size(), 4);
+    }
+
+    void queuedGitWriteRefreshesBothWorktrees()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto primary = root.filePath("primary");
+        const auto linked = root.filePath("linked");
+        QVERIFY(QDir().mkpath(primary));
+        QVERIFY(fixtureGit(primary, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(primary, {"commit", "--allow-empty", "-m", "Root"}));
+        QVERIFY(fixtureGit(primary, {"worktree", "add", "-b", "linked", linked}));
+
+        AppViewModel view;
+        QSignalSpy finished(&view, &AppViewModel::writeFinished);
+        QSignalSpy metrics(&view, &AppViewModel::refreshMeasured);
+        view.initialize({primary, linked}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.startupDone());
+        QTRY_COMPARE(metrics.count(), 2);
+        metrics.clear();
+        const auto linkedId = view.activeRepository();
+        const auto primaryId = view.repositoryTabs().first().toMap().value("id").toInt();
+        const WriteOperation operation{"Create integration ref",
+                                       {{{{"update-ref", "refs/heads/through-queue", "HEAD"}, Refs}}, false}, {}};
+        QCOMPARE(view.previewWrite(operation).scopes, unsigned(Refs));
+        QVERIFY(!view.previewWrite(operation).undoAvailable);
+        QVERIFY(!sidebarContains(view, "through-queue"));
+
+        auto protectedOperation = operation;
+        protectedOperation.forward.requiresRecovery = true;
+        const auto blocked = view.runWrite(primaryId, protectedOperation);
+        const auto undo = view.undoWrite(primaryId, operation);
+        QTRY_COMPARE(finished.count(), 2);
+        QCOMPARE(finished[0][0].value<WriteResult>().id, blocked);
+        QCOMPARE(finished[0][0].value<WriteResult>().state, WriteState::RecoveryRequired);
+        QCOMPARE(finished[1][0].value<WriteResult>().id, undo);
+        QCOMPARE(finished[1][0].value<WriteResult>().state, WriteState::RecoveryRequired);
+        QVERIFY(!sidebarContains(view, "through-queue"));
+        QVERIFY(metrics.isEmpty());
+
+        const auto id = view.runWrite(primaryId, operation);
+        QTRY_COMPARE(finished.count(), 3);
+        QCOMPARE(finished[2][0].value<WriteResult>().id, id);
+        QCOMPARE(finished[2][0].value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(sidebarContains(view, "through-queue"));
+        view.activateRepository(primaryId);
+        QTRY_VERIFY(sidebarContains(view, "through-queue"));
+        const auto sawRefRefresh = [&](int repo) {
+            return std::any_of(metrics.begin(), metrics.end(), [=](const auto &row) {
+                return row[0].toInt() == repo && row[1].toUInt() == unsigned(Head | Refs);
+            });
+        };
+        QVERIFY(sawRefRefresh(primaryId));
+        QVERIFY(sawRefRefresh(linkedId));
+
+        QFile file(QDir(primary).filePath("queued.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("staged through the queue\n"), qint64(25));
+        file.close();
+        QTRY_COMPARE(view.unstagedFiles().size(), 1);
+        metrics.clear();
+        const WriteOperation stage{"Stage fixture", {{{{"add", "--", "queued.txt"}, Index}}, false}, {}};
+        view.runWrite(primaryId, stage);
+        QTRY_COMPARE(finished.count(), 4);
+        QCOMPARE(finished[3][0].value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.stagedFiles().size(), 1);
+        QVERIFY(view.unstagedFiles().isEmpty());
+        QVERIFY(std::none_of(metrics.begin(), metrics.end(), [=](const auto &row) {
+            return row[0].toInt() == linkedId && (row[1].toUInt() & Index);
+        }));
+        view.activateRepository(linkedId);
+        QVERIFY(view.stagedFiles().isEmpty());
+    }
+
     void detectsGitVersionAndOptionalLfs()
     {
         gitlane::GitProbe probe;
@@ -793,6 +978,23 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     const auto arguments = app.arguments();
+    if (arguments.value(1) == QStringLiteral("--fixture-write")) {
+        const auto base = QDir(arguments.value(2)).filePath(arguments.value(3));
+        QFile marker(base + ".began");
+        if (!marker.open(QIODevice::WriteOnly))
+            return 8;
+        marker.close();
+        const auto mode = arguments.value(4);
+        std::fputs("Writing fixture: 42%\r", stderr);
+        std::fflush(stderr);
+        if (mode == "hold") {
+            QElapsedTimer clock;
+            clock.start();
+            while (!QFile::exists(base + ".release") && clock.elapsed() < 8000)
+                QThread::msleep(10);
+        }
+        return mode == "fail" ? 7 : 0;
+    }
     if (arguments.value(1) == QStringLiteral("--fixture-stream")) {
         const auto stdoutBytes = qgetenv("GIT_TERMINAL_PROMPT") + ':' + qgetenv("GITLANE_TEST_MARKER")
             + ':' + arguments.value(2).toUtf8();
@@ -824,6 +1026,8 @@ int main(int argc, char **argv)
     }
 
     qRegisterMetaType<GitCli::Outcome>("gitlane::GitCli::Outcome");
+    qRegisterMetaType<gitlane::WriteState>("gitlane::WriteState");
+    qRegisterMetaType<gitlane::WriteResult>("gitlane::WriteResult");
     CoreTest test;
     return QTest::qExec(&test, argc, argv);
 }

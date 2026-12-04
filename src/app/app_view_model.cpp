@@ -148,6 +148,14 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
       refresh_([this](int id, const RefreshResult &result) { applyRefresh(id, result); }), diff_(worker_)
 {
     connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);
+    connect(&writes_, &GitWriteQueue::stateChanged, this, &AppViewModel::writeStateChanged);
+    connect(&writes_, &GitWriteQueue::progressChanged, this, &AppViewModel::writeProgressChanged);
+    connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
+    connect(&writes_, &GitWriteQueue::repositoryChanged, this, [this](const WriteTarget &target, unsigned scopes) {
+        for (const auto &session : sessions_)
+            if (const auto affected = target.affectedScopes(session.writeTarget, scopes))
+                refresh_.gitWriteCompleted(session.id, affected);
+    });
     worker_->moveToThread(&workerThread_);
     connect(&workerThread_, &QThread::finished, worker_, &QObject::deleteLater);
     workerThread_.start();
@@ -180,8 +188,9 @@ void AppViewModel::initialize(const QStringList &repositoryPaths, const QString 
         auto *probe = new GitProbe(worker_);
         connect(probe, &GitProbe::detected, probe, [this, probe](const GitCapabilities &capabilities) {
             const bool available = capabilities.cliAvailable;
-            QMetaObject::invokeMethod(this, [this, available] {
+            QMetaObject::invokeMethod(this, [this, available, executable = capabilities.executable] {
                 gitAvailable_ = available;
+                writeGitExecutable_ = available ? executable : QString{};
                 gitProbeDone_ = true;
                 emit startupChanged();
             }, Qt::QueuedConnection);
@@ -229,6 +238,7 @@ void AppViewModel::openRepository(const QString &path)
             return;
         auto snapshot = core::readRepository(absolute.toUtf8().toStdString());
         QString settingsKey;
+        WriteTarget writeTarget;
         bool sidebarVisible = true;
         if (snapshot) {
             const QFileInfo directory(QString::fromUtf8(snapshot->directory.c_str()));
@@ -236,10 +246,13 @@ void AppViewModel::openRepository(const QString &path)
             if (settingsKey.isEmpty())
                 settingsKey = directory.absoluteFilePath();
             sidebarVisible = repositorySidebarVisible(settingsKey);
+            writeTarget = WriteTarget::fromPaths(QString::fromUtf8(snapshot->directory.c_str()),
+                                                 QString::fromUtf8(snapshot->gitDirectory.c_str()),
+                                                 QString::fromUtf8(snapshot->commonDirectory.c_str()), snapshot->bare);
         } else {
             logGitEvent(GitLogEvent::RepositoryUnavailable);
         }
-        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible] {
+        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible, writeTarget] {
             auto session = findSession(sessions_, id);
             if (session == sessions_.end())
                 return;
@@ -247,6 +260,7 @@ void AppViewModel::openRepository(const QString &path)
             session->snapshot = snapshot;
             session->loading = false;
             session->settingsKey = settingsKey;
+            session->writeTarget = writeTarget;
             session->sidebarVisible = sidebarVisible;
             if (priorPath != pathFromSnapshot(*session))
                 emit tabsChanged();
@@ -383,6 +397,23 @@ void AppViewModel::applyRefresh(int id, const RefreshResult &result)
     }
     if (historyChanged)
         requestGraphPage(id);
+}
+
+quint64 AppViewModel::runWrite(int id, const WriteOperation &operation)
+{
+    return enqueueWrite(id, operation.run());
+}
+
+quint64 AppViewModel::undoWrite(int id, const WriteOperation &operation)
+{
+    return enqueueWrite(id, operation.undo());
+}
+
+quint64 AppViewModel::enqueueWrite(int id, const WritePlan &plan)
+{
+    const auto session = findSession(sessions_, id);
+    return writes_.submit(session == sessions_.end() ? WriteTarget{} : session->writeTarget,
+                          writeGitExecutable_, plan);
 }
 
 void AppViewModel::toggleSidebar()

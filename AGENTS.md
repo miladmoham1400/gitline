@@ -72,10 +72,11 @@ The SDK helper builds libgit2 for local reads. Open existing repositories from t
 
 GitLane looks up Git on PATH unless an executable is provided with `--git-executable` or the `gitExecutable` string in `settings.json` in Qt's application config directory. On Linux this is normally `~/.config/GitLane/settings.json` or the equivalent under `XDG_CONFIG_HOME`. Use a full path to the executable. CLI actions require Git 2.43 or later. Repository reads remain available through libgit2.
 
-Keep Git and network work off the UI thread. Startup reads and Git capability probes run on a worker, with queued delivery to the ViewModel. The Git CLI service emits raw output for consumers. Its diagnostics use fixed messages that exclude paths, arguments, credentials, settings, and subprocess output. Git writes and hosting features belong to later tasks.
+Keep Git and network work off the UI thread. Startup reads and Git capability probes run on a worker, with queued delivery to the ViewModel. The Git CLI service emits raw output for consumers. Its diagnostics use fixed messages that exclude paths, arguments, credentials, settings, and subprocess output. The write queue runs Git mutations on a worker. Product write actions and hosting features belong to later tasks.
 
 Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce GL-009 performance measurements.
 Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
+Use the [write operation contract](docs/write-queue.md) when adding a Git mutation.
 
 ## Graphify (optional)
 
