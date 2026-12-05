@@ -104,6 +104,25 @@ jobs:
           bin\gitlane.exe --smoke || exit /b 1
           python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
 
+      - name: Build and verify Windows packages
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
+          choco install nsis --version=3.11 --yes --no-progress --allow-downgrade || exit /b 1
+          python tools\collect-release-notices.py windows build\windows-notices || exit /b 1
+          python tools\package-windows.py build\bin\gitlane.exe build\windows-package build\windows-notices --makensis "%ProgramFiles(x86)%\NSIS\makensis.exe" || exit /b 1
+          python tools\smoke-windows-package.py build\windows-package || exit /b 1
+          type build\windows-package\windows-size-report.json >> "%GITHUB_STEP_SUMMARY%"
+
+      - name: Store Windows installer and portable ZIP
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitlane-windows-x64-packages
+          path: build/windows-package/
+          if-no-files-found: error
+
       - name: Verify scoped refresh performance
         if: runner.os == 'Linux'
         run: |
@@ -153,7 +172,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y patchelf
-          tools/package-appimage.sh build/bin/gitlane build/package
+          python tools/collect-release-notices.py linux build/linux-notices
+          tools/package-appimage.sh build/bin/gitlane build/package build/linux-notices
           cat build/package/size-report.txt >> "$GITHUB_STEP_SUMMARY"
           download=$(awk -F= '/^download_bytes=/{print $2}' build/package/size-report.txt)
           installed=$(awk -F= '/^extracted_payload_bytes=/{print $2}' build/package/size-report.txt)
@@ -163,12 +183,15 @@ jobs:
       - name: Smoke-test AppImage on Ubuntu without the SDK
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$PWD/build/package/GitLane-x86_64.AppImage:/fixture/GitLane.AppImage:ro" ubuntu:24.04 bash -euc '
+          docker run --rm -v "$PWD/build/package/GitLane-x86_64.AppImage:/fixture/GitLane.AppImage:ro" \
+            -v "$PWD/tests/smoke_repository.py:/fixture/smoke_repository.py:ro" ubuntu:24.04 bash -euc '
             apt-get update -qq
-            apt-get install -y -qq xvfb xauth fonts-dejavu-core libgl1 libx11-xcb1 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 libatomic1 libgssapi-krb5-2
+            apt-get install -y -qq xvfb xauth git python3 fonts-dejavu-core libgl1 libx11-xcb1 libxcb-xkb1 libxkbcommon-x11-0 libfontconfig1 libglib2.0-0t64 libdbus-1-3 libatomic1 libgssapi-krb5-2
             xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --smoke
             xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 /fixture/GitLane.AppImage --design-preview --light --compact --staging --capture-design /tmp/gitlane.png
             test -s /tmp/gitlane.png
+            xvfb-run -a env QT_QPA_PLATFORM=xcb QT_QUICK_BACKEND=software APPIMAGE_EXTRACT_AND_RUN=1 \
+              python3 /fixture/smoke_repository.py /fixture/GitLane.AppImage
           '
 
       - name: Store test AppImage and byte report

@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-017 branch from updated main when taking the next turn. Restore CI access before verifying cross-platform release packages.
+- Active task — [GL-017](docs/tasks.md#gl-017)
+- Current owner — Milad
+- Working branch — codex/gl-017
+- Next step — Prepare release packages and verify launch and repository opening on clean systems.
 - Recorded blocker — GitHub Actions runners are blocked by account billing or the spending limit. Restore Actions access and rerun GL-015 and GL-016 for Windows and macOS verification.
 
 ## Task Status
@@ -31,7 +31,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | DONE |
 | [GL-016](docs/tasks.md#gl-016) | DONE |
-| [GL-017](docs/tasks.md#gl-017) | TODO |
+| [GL-017](docs/tasks.md#gl-017) | IN_PROGRESS |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
 | [GL-019](docs/tasks.md#gl-019) | TODO |
 | [GL-020](docs/tasks.md#gl-020) | TODO |

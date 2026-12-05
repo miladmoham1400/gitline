@@ -21,10 +21,12 @@ int main(int argc, char *argv[])
     startupClock.start();
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("GitLane"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(GITLANE_VERSION));
     QCoreApplication::setOrganizationDomain(QStringLiteral("io.github.miladmoham1400"));
 
     QCommandLineParser options;
     options.addHelpOption();
+    options.addVersionOption();
     const QCommandLineOption smoke(QStringLiteral("smoke"), QStringLiteral("Verify QML startup and exit."));
     const QCommandLineOption preview(QStringLiteral("design-preview"), QStringLiteral("Show a sample repository."));
     const QCommandLineOption light(QStringLiteral("light"), QStringLiteral("Start in the light theme."));
