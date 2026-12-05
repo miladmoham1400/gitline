@@ -97,7 +97,7 @@ public:
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
         if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
-            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase)
+            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase && !plan.repositoryAction)
             || ((plan.history || plan.conflict || plan.conflictFinish || plan.rebase) && !plan.requiresRecovery)
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
@@ -226,6 +226,11 @@ private:
                 deliver(job.target, {job.id, WriteState::StalePatch});
                 continue;
             }
+            if (job.plan.repositoryAction && (repositoryActionNeedsRecovery(job.plan.repositoryAction->action)
+                    != job.plan.requiresRecovery || !prepareRepositoryAction(job.target, job.executable, lane.current.plan))) {
+                deliver(job.target, {job.id, WriteState::HistoryPreflight});
+                continue;
+            }
             if (!job.undo && !job.plan.requiresRecovery)
                 break;
 
@@ -283,14 +288,18 @@ private:
                 deliver(job.target, {job.id, WriteState::StalePatch, 0, -1, 0, job.journal});
                 continue;
             }
-            if (job.plan.history || job.plan.conflictFinish || job.plan.rebase) {
+            if (job.plan.history || job.plan.conflictFinish || job.plan.rebase || job.plan.repositoryAction) {
                 auto verified = job.plan;
                 const bool valid = job.plan.history ? prepareHistoryWrite(job.target, job.executable, verified)
                                                     : job.plan.rebase ? prepareRebaseWrite(job.target, job.executable, verified)
+                                                                      : job.plan.repositoryAction ? prepareRepositoryAction(job.target, job.executable, verified)
                                                                       : prepareConflictFinish(job.target, job.executable, verified);
                 if (!valid
                     || verified.recovery.paths != job.plan.recovery.paths
                     || verified.recovery.refs != job.plan.recovery.refs
+                    || (job.plan.repositoryAction && (verified.recovery.expectedRefs != job.plan.recovery.expectedRefs
+                        || verified.steps.first().arguments != job.plan.steps.first().arguments
+                        || verified.steps.first().input != job.plan.steps.first().input))
                     || !matchesHead(job.target, job.plan.expectedHead)) {
                     recovery.markUnused(job.journal);
                     deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});

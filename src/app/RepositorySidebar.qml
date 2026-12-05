@@ -23,6 +23,7 @@ Rectangle {
     property bool confirmDelete: false
     property bool annotated: false
     signal actionRequested(string action, string name, string value, string message)
+    signal locationRequested(string directory, bool available, bool submodule)
     signal hiddenRequested()
     signal undoRequested()
     onRepositoryIdChanged: { mode = ""; target = ({}); confirmDelete = false; mergePreview = ({}) }
@@ -150,15 +151,17 @@ Rectangle {
             width: ListView.view.width
             height: modelData.heading ? 34 : 29
             radius: 5
-            activeFocusOnTab: !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
+            activeFocusOnTab: !!modelData.location || !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
             Accessible.role: Accessible.Button
             Accessible.name: modelData.label
             Accessible.onPressAction: if (activeFocusOnTab) {
-                if (modelData.remote) sidebar.previewRebase(modelData)
+                if (modelData.location) sidebar.locationRequested(modelData.directory, !!modelData.available, !!modelData.submodule)
+                else if (modelData.remote) sidebar.previewRebase(modelData)
                 else sidebar.openEditor("edit", modelData)
             }
             Keys.onReturnPressed: if (activeFocusOnTab) {
-                if (modelData.remote) sidebar.previewRebase(modelData)
+                if (modelData.location) sidebar.locationRequested(modelData.directory, !!modelData.available, !!modelData.submodule)
+                else if (modelData.remote) sidebar.previewRebase(modelData)
                 else sidebar.openEditor("edit", modelData)
             }
             border.color: activeFocus || mergeDrop.containsDrag ? theme.accent : "transparent"
@@ -194,7 +197,7 @@ Rectangle {
             MouseArea {
                 id: refPointer
                 anchors.fill: parent
-                enabled: !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
+                enabled: !!modelData.location || !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
                 readonly property bool canDrag: !!modelData.local
                     && (modelData.head ? sidebar.rebaseWritable : sidebar.historyWritable)
                 property bool dragging: false
@@ -223,7 +226,8 @@ Rectangle {
                 }
                 onCanceled: dragging = false
                 onClicked: if (!suppressClick && sidebar.mode === "") {
-                    if (modelData.remote) sidebar.previewRebase(modelData)
+                    if (modelData.location) sidebar.locationRequested(modelData.directory, !!modelData.available, !!modelData.submodule)
+                    else if (modelData.remote) sidebar.previewRebase(modelData)
                     else sidebar.openEditor("edit", modelData)
                 }
             }
