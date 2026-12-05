@@ -76,6 +76,7 @@ struct WritePlan
     QString pullTrackingRef = {};
     std::optional<RepositoryAction> repositoryAction = std::nullopt;
     QMap<QString, QString> referenceGuards = {};
+    std::optional<SplitRequest> split = std::nullopt;
 };
 
 struct WritePreview

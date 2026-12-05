@@ -22,6 +22,7 @@ Rectangle {
     property bool paletteOpen: false
     property bool preferencesOpen: false
     property bool hostingOpen: false
+    property bool splitOpen: false
     property bool usingGitLab: false
     property bool attentionOpen: false
     readonly property var githubController: historyController ? historyController.hosting : null
@@ -59,6 +60,7 @@ Rectangle {
     }
 
     function selectMainView(changes) {
+        splitOpen = false
         clearProductivitySurfaces()
         showingTools = false
         showingRecovery = false
@@ -128,7 +130,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen && !shell.attentionOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -219,7 +221,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen && !shell.attentionOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
         spacing: 0
 
         Rectangle {
@@ -704,6 +706,11 @@ Rectangle {
                 onToggleFolder: shell.changedFolderRequested(row)
                 onOpenFile: shell.changedFileRequested(row)
                 onInvestigateRequested: shell.showFileInvestigation(mode, path)
+                onSplitRequested: {
+                    shell.historyController.previewSplit(commit)
+                    shell.splitOpen = true
+                    splitPlanner.openPlanner()
+                }
             }
 
             Column {
@@ -849,6 +856,20 @@ Rectangle {
             if (shell.attentionOpen) attentionPanel.forceActiveFocus()
             else if (gitLab) showGitLab.forceActiveFocus()
             else showGitHub.forceActiveFocus()
+        }
+    }
+
+    SplitPlanner {
+        id: splitPlanner
+        anchors.fill: parent
+        z: 22
+        visible: shell.splitOpen
+        theme: theme
+        controller: shell.historyController
+        onClosed: {
+            shell.historyController.cancelSplit()
+            shell.splitOpen = false
+            shell.forceActiveFocus()
         }
     }
 

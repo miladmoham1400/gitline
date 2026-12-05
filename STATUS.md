@@ -1,12 +1,12 @@
 # GitLane Project Status
 
-Planning last updated on 2026-12-05.
+Planning last updated on 2026-12-06.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start [GL-030](docs/tasks.md#gl-030) on a fresh branch from updated main.
+- Next step — Start [GL-031](docs/tasks.md#gl-031) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -44,7 +44,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-027](docs/tasks.md#gl-027) | TODO |
 | [GL-028](docs/tasks.md#gl-028) | TODO |
 | [GL-029](docs/tasks.md#gl-029) | DONE |
-| [GL-030](docs/tasks.md#gl-030) | TODO |
+| [GL-030](docs/tasks.md#gl-030) | DONE |
 | [GL-031](docs/tasks.md#gl-031) | TODO |
 | [GL-032](docs/tasks.md#gl-032) | TODO |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
@@ -52,6 +52,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-06 / Milad / GL-030 / codex/gl-030
+- Completed — The [split planner](docs/history-operations.md#split-a-commit-by-file) partitions whole-file changes into two commits, previews descendant order, and uses the recovery-protected queue for a guarded branch move. The [autosquash planner](docs/history-operations.md#preview-autosquash) proposes order and actions for matching fixup and squash commits before applying them through interactive rebase.
+- Verified — Linux Release build, 53 passing Core checks, 51 passing Qt Quick checks, and application and repository smoke. Split fixtures checked root and older commits, final tree equality, staged and unstaged bytes, stale-HEAD rejection, preview cancellation, and undo. Autosquash fixtures checked suggestions, final tree equality, and abort after a real conflict. Focused fixtures also passed on Ubuntu 24.04 with Git 2.43.0.
+- Packaging — The AppImage passed startup and repository smoke on SDK-free Ubuntu 24.04. Download size is 23,546,360 bytes, up 12,288 from GL-029. Extracted size is 62,215,426 bytes. The local artifact remains in `build/gl030/package/`. Windows and macOS were not verified locally.
+- Next step — Start GL-031 for local repository health checks. Use the existing repository worker for read-only inspection and the protected write queue for any approved mutations.
+
+## Previous GL-029 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-029 / codex/gl-029
 - Completed — The [rebase planner](docs/history-operations.md#predicting-rebase-conflicts) simulates the original or revised commit order in a temporary bare repository and displays the first predicted conflict and affected paths. The [recovery timeline](docs/recovery.md#recovery-timeline) combines read-only HEAD and branch reflog events with verifiable journal snapshots and completed restores.

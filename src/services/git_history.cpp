@@ -252,6 +252,118 @@ RebasePreview inspectRebase(git_repository *repo, const QString &upstream)
     return preview;
 }
 
+SplitPreview inspectSplit(git_repository *repo, const QString &commitId)
+{
+    SplitPreview result;
+    result.commit = commitId;
+    result.error = QObject::tr("Choose a commit on the checked-out branch with no Git operation in progress.");
+    git_reference *rawHead = nullptr;
+    if (git_repository_state(repo) != GIT_REPOSITORY_STATE_NONE || git_repository_head(&rawHead, repo) != 0)
+        return result;
+    const std::unique_ptr<git_reference, decltype(&git_reference_free)> head(rawHead, git_reference_free);
+    if (!git_reference_is_branch(head.get()))
+        return result;
+    result.branch = QString::fromUtf8(git_reference_shorthand(head.get()));
+    result.head = oidString(git_reference_target(head.get()));
+    result.error = QObject::tr("The commit must be in the latest 128 commits of the branch's linear history.");
+    auto commit = commitAt(repo, result.head);
+    while (commit && oidString(git_commit_id(commit.get())) != commitId) {
+        if (git_commit_parentcount(commit.get()) != 1 || result.descendants.size() >= rebaseCommitLimit - 1)
+            return result;
+        result.descendants.append({oidString(git_commit_id(commit.get())),
+                                   QString::fromUtf8(git_commit_summary(commit.get())).left(200), {}});
+        git_commit *parent = nullptr;
+        if (git_commit_parent(&parent, commit.get(), 0) != 0)
+            return result;
+        commit.reset(parent);
+    }
+    if (!commit || git_commit_parentcount(commit.get()) > 1)
+        return result;
+    git_commit *rawParent = nullptr;
+    if (git_commit_parentcount(commit.get()) && git_commit_parent(&rawParent, commit.get(), 0) != 0)
+        return result;
+    const Commit parent(rawParent, git_commit_free);
+    const auto oldTree = treeAt(parent.get());
+    const auto newTree = treeAt(commit.get());
+    QSet<QString> paths;
+    result.error = QObject::tr("Split requires between 2 and 512 supported changed files.");
+    if (!newTree || (parent && !oldTree) ||
+        !addChangedPaths(repo, oldTree.get(), newTree.get(), paths) || paths.size() < 2 || paths.size() > 512)
+        return result;
+    result.subject = QString::fromUtf8(git_commit_summary(commit.get())).left(200);
+    result.paths = paths.values();
+    result.paths.sort(Qt::CaseSensitive);
+    std::reverse(result.descendants.begin(), result.descendants.end());
+    result.error.clear();
+    return result;
+}
+
+bool validSplit(const SplitPreview &preview, const WritePlan &plan)
+{
+    const auto &request = *plan.split;
+    if (!preview.error.isEmpty() || !plan.expectedHead || preview.head != plan.expectedHead->id ||
+        preview.branch != plan.expectedHead->branch || request.firstPaths.isEmpty() ||
+        request.firstPaths.size() >= preview.paths.size())
+        return false;
+    const QSet<QString> selected(request.firstPaths.cbegin(), request.firstPaths.cend());
+    return selected.size() == request.firstPaths.size() &&
+           std::all_of(selected.cbegin(), selected.cend(), [&](const QString &path) { return preview.paths.contains(path); }) &&
+           !request.firstMessage.trimmed().isEmpty() && !request.secondMessage.trimmed().isEmpty() &&
+           !request.firstMessage.contains(QChar::Null) && !request.secondMessage.contains(QChar::Null) &&
+           request.firstMessage.toUtf8().size() <= rebaseMessageLimit &&
+           request.secondMessage.toUtf8().size() <= rebaseMessageLimit;
+}
+
+Tree splitTree(git_repository *repo, const Tree &before, const Tree &after, const QStringList &paths)
+{
+    git_index *raw = nullptr;
+    if (git_index_new(&raw) != 0)
+        return {nullptr, git_tree_free};
+    const std::unique_ptr<git_index, decltype(&git_index_free)> index(raw, git_index_free);
+    if (before && git_index_read_tree(index.get(), before.get()) != 0)
+        return {nullptr, git_tree_free};
+    for (const auto &path : paths) {
+        const auto bytes = path.toUtf8();
+        if (git_index_get_bypath(index.get(), bytes.constData(), 0) &&
+            git_index_remove_bypath(index.get(), bytes.constData()) != 0)
+            return {nullptr, git_tree_free};
+    }
+    for (const auto &path : paths) {
+        const auto bytes = path.toUtf8();
+        git_tree_entry *entry = nullptr;
+        const int error = git_tree_entry_bypath(&entry, after.get(), bytes.constData());
+        const std::unique_ptr<git_tree_entry, decltype(&git_tree_entry_free)> item(entry, git_tree_entry_free);
+        if (error == GIT_ENOTFOUND || (item && git_tree_entry_type(item.get()) == GIT_OBJECT_TREE))
+            continue;
+        if (error != 0 || !item)
+            return {nullptr, git_tree_free};
+        git_index_entry added{};
+        added.path = bytes.constData();
+        added.id = *git_tree_entry_id(item.get());
+        added.mode = git_tree_entry_filemode(item.get());
+        if (git_index_add(index.get(), &added) != 0)
+            return {nullptr, git_tree_free};
+    }
+    git_oid id{};
+    git_tree *tree = nullptr;
+    if (git_index_write_tree_to(&id, index.get(), repo) != 0 || git_tree_lookup(&tree, repo, &id) != 0)
+        return {nullptr, git_tree_free};
+    return {tree, git_tree_free};
+}
+
+Commit splitCommit(git_repository *repo, const Commit &original, const Tree &tree, const Commit &parent,
+                   const QByteArray &message = {})
+{
+    git_oid id{};
+    const git_commit *parents[] = {parent.get()};
+    if (git_commit_create(&id, repo, nullptr, git_commit_author(original.get()), git_commit_committer(original.get()),
+            message.isEmpty() ? git_commit_message_encoding(original.get()) : nullptr,
+            message.isEmpty() ? git_commit_message_raw(original.get()) : message.constData(),
+            tree.get(), parent ? 1 : 0, parent ? parents : nullptr) != 0)
+        return {nullptr, git_commit_free};
+    return commitAt(repo, oidString(&id));
+}
+
 QByteArray shellArgument(const QString &command)
 {
     auto bytes = command.toUtf8();
@@ -541,6 +653,138 @@ RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstre
     RebasePreview failed;
     failed.error = QObject::tr("The repository is unavailable for rebase.");
     return failed;
+}
+
+SplitPreview readSplitPreview(const WriteTarget &target, const QString &commit)
+{
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!target.bare && lib.initialized && git_repository_open(&raw, target.directory.toUtf8().constData()) == 0) {
+        const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+        return inspectSplit(repo.get(), commit);
+    }
+    SplitPreview result;
+    result.error = QObject::tr("The repository is unavailable for commit splitting.");
+    return result;
+}
+
+bool prepareSplitWrite(const WriteTarget &target, WritePlan &plan)
+{
+    const auto preview = readSplitPreview(target, plan.split->commit);
+    if (!validSplit(preview, plan))
+        return false;
+    const auto ref = "refs/heads/" + preview.branch;
+    plan.recovery.refs = QStringList{ref};
+    plan.recovery.expectedRefs = {{ref, preview.head}};
+    return true;
+}
+
+bool writeCommitSplit(const WriteTarget &target, const WritePlan &plan)
+{
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!lib.initialized || git_repository_open(&raw, target.directory.toUtf8().constData()) != 0)
+        return false;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+    const auto &request = *plan.split;
+    const auto preview = inspectSplit(repo.get(), request.commit);
+    if (!validSplit(preview, plan))
+        return false;
+    const auto original = commitAt(repo.get(), request.commit);
+    git_commit *rawParent = nullptr;
+    if (!original || (git_commit_parentcount(original.get()) && git_commit_parent(&rawParent, original.get(), 0) != 0))
+        return false;
+    const Commit parent(rawParent, git_commit_free);
+    const auto before = treeAt(parent.get());
+    const auto after = treeAt(original.get());
+    if (!after || (parent && !before))
+        return false;
+    const auto firstTree = splitTree(repo.get(), before, after, request.firstPaths);
+    QSet<QString> changed;
+    if (!firstTree || !addChangedPaths(repo.get(), before.get(), firstTree.get(), changed) ||
+        changed != QSet<QString>(request.firstPaths.cbegin(), request.firstPaths.cend()))
+        return false;
+    auto first = splitCommit(repo.get(), original, firstTree, parent, request.firstMessage.trimmed().toUtf8() + '\n');
+    if (!first)
+        return false;
+    auto tip = splitCommit(repo.get(), original, after, first, request.secondMessage.trimmed().toUtf8() + '\n');
+    for (const auto &descendant : preview.descendants) {
+        const auto old = commitAt(repo.get(), descendant.id);
+        const auto tree = treeAt(old.get());
+        if (!tip || !tree)
+            return false;
+        tip = splitCommit(repo.get(), old, tree, tip);
+    }
+    const auto oldTip = commitAt(repo.get(), preview.head);
+    if (!tip || !oldTip || !git_oid_equal(git_commit_tree_id(tip.get()), git_commit_tree_id(oldTip.get())))
+        return false;
+
+    const auto refName = ("refs/heads/" + preview.branch).toUtf8();
+    git_transaction *rawTransaction = nullptr;
+    if (git_transaction_new(&rawTransaction, repo.get()) != 0)
+        return false;
+    const std::unique_ptr<git_transaction, decltype(&git_transaction_free)> transaction(rawTransaction, git_transaction_free);
+    if (git_transaction_lock_ref(transaction.get(), "HEAD") != 0 ||
+        git_transaction_lock_ref(transaction.get(), refName.constData()) != 0)
+        return false;
+    git_reference *rawHead = nullptr;
+    if (git_repository_state(repo.get()) != GIT_REPOSITORY_STATE_NONE ||
+        git_repository_head(&rawHead, repo.get()) != 0)
+        return false;
+    const std::unique_ptr<git_reference, decltype(&git_reference_free)> head(rawHead, git_reference_free);
+    return refName == git_reference_name(head.get()) && git_reference_target(head.get()) &&
+        git_oid_equal(git_reference_target(head.get()), git_commit_id(oldTip.get())) &&
+        git_transaction_set_target(transaction.get(), refName.constData(), git_commit_id(tip.get()),
+                                   nullptr, "GitLane: split commit") == 0 &&
+        git_transaction_commit(transaction.get()) == 0;
+}
+
+QVector<RebaseItem> suggestAutosquash(const QVector<RebaseCommit> &commits)
+{
+    QVector<RebaseItem> result;
+    QVector<int> roots;
+    QVector<int> tail;
+    for (int i = 0; i < commits.size(); ++i) {
+        const auto &commit = commits[i];
+        const auto subject = commit.subject;
+        const bool fixup = subject.startsWith("fixup! ");
+        const bool squash = subject.startsWith("squash! ");
+        int target = -1;
+        if (fixup || squash) {
+            const auto title = subject.mid(fixup ? 7 : 8).trimmed();
+            static const QRegularExpression hex(QStringLiteral("\\A[0-9a-f]{4,40}\\z"));
+            for (int pass = 0; !title.isEmpty() && pass < 2 && target < 0; ++pass) {
+                for (int j = 0; j < i; ++j) {
+                    const bool match = pass == 0 ? commits[j].subject == title ||
+                        (hex.match(title).hasMatch() && commits[j].id.startsWith(title))
+                        : commits[j].subject.startsWith(title);
+                    if (match) {
+                        if (target >= 0) {
+                            target = -2;
+                            break;
+                        }
+                        target = j;
+                    }
+                }
+                if (target == -2)
+                    break;
+            }
+        }
+        const int root = target < 0 ? i : roots[target];
+        roots.append(root);
+        if (target < 0) {
+            tail.append(result.size());
+            result.append({commit.id, "pick", {}});
+        } else {
+            const int position = tail[root] + 1;
+            for (int &end : tail)
+                if (end >= position) ++end;
+            tail[root] = position;
+            tail.append(position);
+            result.insert(position, {commit.id, fixup ? "fixup" : "squash", {}});
+        }
+    }
+    return result;
 }
 
 bool prepareRebaseWrite(const WriteTarget &target, const QString &executable, WritePlan &plan)
