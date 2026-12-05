@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QVector>
 
 namespace gitlane {
 
@@ -22,8 +23,47 @@ struct HistoryRequest
     QString sourceRef;
 };
 
+struct RebaseCommit
+{
+    QString id;
+    QString subject;
+    QString message;
+};
+
+struct RebasePreview
+{
+    QString branch;
+    QString head;
+    QString upstream;
+    QString onto;
+    QString base;
+    QString error;
+    QVector<RebaseCommit> commits; // Oldest first.
+};
+
+struct RebaseItem
+{
+    QString id;
+    QString action;
+    QString message;
+};
+
+struct RebaseRequest
+{
+    QString upstream;
+    QString onto;
+    QString base;
+    bool interactive = false;
+    QVector<RebaseItem> items;
+};
+
+RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream);
+bool prepareRebaseWrite(const WriteTarget &target, const QString &executable, WritePlan &plan);
+// The sequence editor is invoked by Git for the initial interactive command.
+int writeRebaseSequence(const QString &todoPath);
+
 // Resolve the affected paths while holding the repository write lane.
-bool prepareConflictFinish(const WriteTarget &target, WritePlan &plan);
+bool prepareConflictFinish(const WriteTarget &target, const QString &executable, WritePlan &plan);
 bool prepareHistoryWrite(const WriteTarget &target, const QString &executable, WritePlan &plan);
 
 } // namespace gitlane

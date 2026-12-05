@@ -153,6 +153,236 @@ private slots:
         QCOMPARE(finished.takeFirst()[0].value<GitCli::Outcome>(), GitCli::Outcome::TimedOut);
     }
 
+    void rebasesAndRestoresRealHistory()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name, const QByteArray &contents) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const auto read = [&](const QStringList &arguments) {
+            QByteArray bytes;
+            fixtureGit(root, arguments, &bytes);
+            return bytes;
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "user.name", "GitLane Test"}));
+        QVERIFY(fixtureGit(root, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(root, {"config", "commit.gpgsign", "false"}));
+        QVERIFY(fixtureGit(root, {"config", "core.autocrlf", "false"}));
+        QVERIFY(put("shared.txt", "base\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        const auto base = read({"rev-parse", "HEAD"});
+        QVERIFY(fixtureGit(root, {"switch", "-c", "topic"}));
+        QStringList originals;
+        for (const auto &name : {"First", "Second", "Third", "Fix"}) {
+            const auto path = QString::fromLatin1(name) + ".txt";
+            QVERIFY(put(path, QByteArray(name) + '\n'));
+            QVERIFY(fixtureGit(root, {"add", path}));
+            QVERIFY(fixtureGit(root, {"commit", "-m", name}));
+            originals << QString::fromLatin1(read({"rev-parse", "HEAD"}));
+        }
+        const auto original = read({"rev-parse", "HEAD"});
+        QVERIFY(fixtureGit(root, {"switch", "main"}));
+        QVERIFY(put("upstream.txt", "upstream\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Upstream"}));
+        const auto onto = read({"rev-parse", "HEAD"});
+        QVERIFY(fixtureGit(root, {"switch", "topic"}));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("branch").toString(), QString("topic"));
+        QCOMPARE(view.rebasePreview().value("head").toByteArray(), original);
+        QCOMPARE(view.rebasePreview().value("base").toByteArray(), base);
+        QCOMPARE(view.rebasePreview().value("onto").toByteArray(), onto);
+        QCOMPARE(view.rebasePreview().value("commits").toList().size(), 4);
+        QCOMPARE(read({"rev-parse", "HEAD"}), original);
+
+        QVERIFY(fixtureGit(root, {"update-ref", "refs/heads/main", QString::fromLatin1(base)}));
+        view.runRebase(false, {});
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::HistoryPreflight);
+        QCOMPARE(read({"rev-parse", "HEAD"}), original);
+        QVERIFY(fixtureGit(root, {"update-ref", "refs/heads/main", QString::fromLatin1(onto)}));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("onto").toByteArray(), onto);
+        view.runRebase(false, {});
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read({"rev-parse", "HEAD~4"}), onto);
+        QCOMPARE(read({"log", "--reverse", "--format=%s", "main..HEAD"}), QByteArray("First\nSecond\nThird\nFix"));
+        QCOMPARE(read({"rev-parse", "main"}), onto);
+        QTRY_VERIFY(view.historyWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read({"rev-parse", "HEAD"}), original);
+        QVERIFY(!QFileInfo::exists(directory.filePath("upstream.txt")));
+        QTRY_VERIFY(view.historyWritable());
+
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("head").toByteArray(), original);
+        const auto reword = QString::fromUtf8("Second rewritten: ü ' ` $(touch injected.txt)\n\nBody line");
+        const auto item = [](const QString &id, const QString &action, const QString &message = {}) {
+            return QVariantMap{{"id", id}, {"action", action}, {"message", message}};
+        };
+        view.runRebase(true, {item(originals[1], "reword", reword), item(originals[0], "squash"),
+                             item(originals[2], "pick"), item(originals[3], "fixup")});
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read({"rev-parse", "HEAD~2"}), onto);
+        QCOMPARE(read({"log", "-1", "--format=%B", "HEAD"}), QByteArray("Third"));
+        const auto message = read({"log", "-1", "--format=%B", "HEAD^"});
+        QVERIFY(message.contains(reword.toUtf8()));
+        QVERIFY(message.contains("First"));
+        QVERIFY(!QFileInfo::exists(directory.filePath("injected.txt")));
+        QCOMPARE(read({"rev-parse", "main"}), onto);
+        QCOMPARE(read({"show", "HEAD:Fix.txt"}), QByteArray("Fix"));
+        QTRY_VERIFY(view.historyWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 5);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read({"rev-parse", "HEAD"}), original);
+        QVERIFY(read({"status", "--porcelain"}).isEmpty());
+    }
+
+    void continuesAndAbortsConflictedRebase()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name, const QByteArray &contents) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const auto revision = [&](const QString &ref = "HEAD") {
+            QByteArray bytes;
+            fixtureGit(root, {"rev-parse", ref}, &bytes);
+            return bytes;
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "user.name", "GitLane Test"}));
+        QVERIFY(fixtureGit(root, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(root, {"config", "commit.gpgsign", "false"}));
+        QVERIFY(put("shared.txt", "base\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"switch", "-c", "topic"}));
+        QVERIFY(put("shared.txt", "topic\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Topic conflict"}));
+        const auto conflict = QString::fromLatin1(revision());
+        QVERIFY(put("later.txt", "later\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Later"}));
+        const auto original = revision();
+        QVERIFY(fixtureGit(root, {"switch", "main"}));
+        QVERIFY(put("shared.txt", "upstream\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Upstream conflict"}));
+        const auto onto = revision();
+        QVERIFY(fixtureGit(root, {"switch", "topic"}));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("head").toByteArray(), original);
+        view.runRebase(true, {QVariantMap{{"id", conflict}, {"action", "reword"}, {"message", "Edited after conflict"}},
+                              QVariantMap{{"id", QString::fromLatin1(original)}, {"action", "pick"}}});
+        QTRY_COMPARE(writes.size(), 1);
+        auto result = writes.last().first().value<WriteResult>();
+        QCOMPARE(result.state, WriteState::PartialFailure);
+        const auto gitDir = directory.filePath(".git");
+        const auto target = WriteTarget::fromPaths(root, gitDir, gitDir);
+        QCOMPARE(GitRecovery(target).inspect(result.recoveryId).phase, QString("completed"));
+        QTRY_COMPARE(view.conflictOperation(), QString("rebase"));
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(revision("topic"), original);
+        QCOMPARE(revision(), onto);
+        QVERIFY(view.conflictPaths().contains("shared.txt"));
+
+        view.finishConflictOperation(true);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+        QCOMPARE(revision(), original);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.conflictOperation(), QString("rebase"));
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(revision(), onto);
+        QVERIFY(view.conflictPaths().contains("shared.txt"));
+
+        view.openConflict("shared.txt");
+        QTRY_VERIFY(!view.conflictPending());
+        view.resolveConflict(-1, {}, "resolved\n", true, "shared.txt");
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(view.conflictPaths().isEmpty());
+        view.finishConflictOperation(false);
+        QTRY_COMPARE(writes.size(), 5);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+        QCOMPARE(revision("HEAD~2"), onto);
+        QCOMPARE(revision("main"), onto);
+        QByteArray final;
+        QVERIFY(fixtureGit(root, {"show", "HEAD:shared.txt"}, &final));
+        QCOMPARE(final, QByteArray("resolved"));
+        QVERIFY(fixtureGit(root, {"log", "-1", "--format=%B", "HEAD^"}, &final));
+        QCOMPARE(final, QByteArray("Edited after conflict"));
+
+        for (int i = 0; i < 3; ++i) {
+            QTRY_VERIFY(view.changesWritable());
+            QVERIFY(view.historyCanUndo());
+            view.undoHistory();
+            QTRY_COMPARE(writes.size(), 6 + i);
+            QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        }
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+        QCOMPARE(revision(), original);
+        QVERIFY(fixtureGit(root, {"status", "--porcelain"}, &final));
+        QVERIFY(final.isEmpty());
+
+        QVERIFY(fixtureGit(root, {"switch", "-c", "solo", conflict}));
+        view.gitWriteCompleted(view.activeRepository(), All);
+        QTRY_COMPARE(view.historyHead().value("branch").toString(), QString("solo"));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("branch").toString(), QString("solo"));
+        view.runRebase(false, {});
+        QTRY_COMPARE(writes.size(), 9);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::PartialFailure);
+        QTRY_COMPARE(view.conflictOperation(), QString("rebase"));
+        QTRY_VERIFY(view.changesWritable());
+        const QFileInfo todo(directory.filePath(".git/rebase-merge/git-rebase-todo"));
+        QVERIFY(todo.isFile());
+        QCOMPARE(todo.size(), qint64(0));
+        view.openConflict("shared.txt");
+        QTRY_VERIFY(!view.conflictPending());
+        view.resolveConflict(-1, {}, "last conflict resolved\n", true, "shared.txt");
+        QTRY_COMPARE(writes.size(), 10);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        view.finishConflictOperation(false);
+        QTRY_COMPARE(writes.size(), 11);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+        QCOMPARE(revision("HEAD^"), onto);
+    }
+
     void resolvesRealGitConflicts()
     {
         using namespace gitlane;
@@ -2092,6 +2322,8 @@ private slots:
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (app.arguments().size() == 3 && app.arguments().at(1) == "--gitlane-sequence-editor")
+        return gitlane::writeRebaseSequence(app.arguments().at(2));
     const auto arguments = app.arguments();
     if (arguments.value(1) == QStringLiteral("--fixture-recovery-crash")) {
         using namespace gitlane;

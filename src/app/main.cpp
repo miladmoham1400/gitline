@@ -14,9 +14,14 @@
 #include <QUrl>
 
 #include <cstdlib>
+#include <cstring>
 
 int main(int argc, char *argv[])
 {
+    if (argc == 3 && std::strcmp(argv[1], "--gitlane-sequence-editor") == 0) {
+        QCoreApplication editor(argc, argv);
+        return gitlane::writeRebaseSequence(editor.arguments().at(2));
+    }
     QElapsedTimer startupClock;
     startupClock.start();
     QGuiApplication app(argc, argv);

@@ -26,7 +26,10 @@ struct RepoSession
     quint64 conflictRequest = 0;
     std::shared_ptr<const ConflictPreview> conflict;
     bool undoingHistory = false;
-    QString lastHistoryChange;
+    QStringList historyJournals;
+    std::shared_ptr<const RebasePreview> rebase;
+    quint64 rebaseRequest = 0;
+    bool rebasePending = false;
     bool undoingRef = false;
     QString lastRefChange;
     QString settingsKey;

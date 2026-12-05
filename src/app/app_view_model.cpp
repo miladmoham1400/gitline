@@ -240,6 +240,7 @@ void AppViewModel::openRepository(const QString &path)
     sessions_.push_back(std::move(session));
     activeId_ = id;
     emit conflictChanged();
+    emit rebaseChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -302,6 +303,7 @@ void AppViewModel::activateRepository(int id)
         return;
     activeId_ = id;
     emit conflictChanged();
+    emit rebaseChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -333,6 +335,7 @@ void AppViewModel::closeRepository(int id)
     emit startupChanged();
     if (active) {
         emit conflictChanged();
+        emit rebaseChanged();
         emit patchChanged();
         emit commitDraftChanged();
         emit workingStatusChanged();
@@ -929,6 +932,7 @@ QString AppViewModel::conflictOperation() const
     case core::RepositoryOperation::Merge: return "merge";
     case core::RepositoryOperation::CherryPick: return "cherry-pick";
     case core::RepositoryOperation::Revert: return "revert";
+    case core::RepositoryOperation::Rebase: return "rebase";
     default: return {};
     }
 }
@@ -1039,10 +1043,75 @@ bool AppViewModel::historyWritable() const
     return changesWritable() && amendAvailable();
 }
 
+QVariantMap AppViewModel::rebasePreview() const
+{
+    const auto *session = activeSession();
+    if (!session)
+        return {};
+    if (session->rebasePending)
+        return {{"pending", true}};
+    if (!session->rebase)
+        return {};
+    const auto &preview = *session->rebase;
+    QVariantList commits;
+    for (const auto &commit : preview.commits)
+        commits << QVariantMap{{"id", commit.id}, {"subject", commit.subject}, {"message", commit.message}};
+    const auto prefix = preview.upstream.startsWith("refs/heads/") ? 11 : 13;
+    return {{"branch", preview.branch}, {"head", preview.head}, {"upstream", preview.upstream.mid(prefix)},
+            {"onto", preview.onto}, {"base", preview.base}, {"commits", commits}, {"error", preview.error}};
+}
+
+void AppViewModel::previewRebase(const QString &upstream)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (!historyWritable() || session == sessions_.end())
+        return;
+    const auto revision = ++session->rebaseRequest;
+    const auto id = session->id;
+    session->rebasePending = true;
+    session->rebase.reset();
+    emit rebaseChanged();
+    QMetaObject::invokeMethod(worker_, [this, revision, id, upstream, target = session->writeTarget] {
+        auto preview = std::make_shared<const RebasePreview>(readRebasePreview(target, upstream));
+        QMetaObject::invokeMethod(this, [this, revision, id, preview] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->rebaseRequest != revision)
+                return;
+            session->rebase = preview;
+            session->rebasePending = false;
+            if (id == activeId_)
+                emit rebaseChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::runRebase(bool interactive, const QVariantList &items)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (!historyWritable() || session == sessions_.end() || !session->rebase || !session->rebase->error.isEmpty())
+        return;
+    const auto &preview = *session->rebase;
+    RebaseRequest request{preview.upstream, preview.onto, preview.base, interactive, {}};
+    if (interactive) {
+        for (const auto &entry : items) {
+            const auto row = entry.toMap();
+            request.items.append(RebaseItem{row.value("id").toString(), row.value("action").toString(),
+                                           row.value("message").toString()});
+        }
+    }
+    WritePlan plan;
+    plan.summary = tr("Rebase %1 onto %2").arg(preview.branch, preview.upstream);
+    plan.expectedHead = ExpectedWriteHead{preview.head, preview.branch};
+    plan.rebase = std::move(request);
+    session->rebase.reset();
+    emit rebaseChanged();
+    submitChangesPlan(plan, false);
+}
+
 bool AppViewModel::historyCanUndo() const
 {
     const auto *session = activeSession();
-    return session && !session->lastHistoryChange.isEmpty();
+    return session && !session->historyJournals.isEmpty();
 }
 
 void AppViewModel::undoHistory()
@@ -1055,7 +1124,7 @@ void AppViewModel::undoHistory()
     session->writingHistory = session->undoingHistory = true;
     session->writeFeedback = tr("Undoing history operation…");
     session->writeError = false;
-    session->changesWrite = undoWrite(session->id, session->lastHistoryChange);
+    session->changesWrite = undoWrite(session->id, session->historyJournals.last());
     emit workingStatusChanged();
 }
 
@@ -1109,7 +1178,7 @@ void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
     auto session = findSession(sessions_, activeId_);
     session->writingRef = session->undoingRef = false;
     session->writingConflict = plan.conflict.has_value() || plan.conflictFinish.has_value();
-    session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value();
+    session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value() || plan.rebase.has_value();
     session->undoingHistory = false;
     session->writingCommit = commit;
     session->writingDiscard = discard;
@@ -1137,9 +1206,9 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     session->awaitingWriteRefresh = result.affectedScopes
         & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u) | (history ? Head | Refs : 0u));
     if ((history || conflict) && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
-        session->lastHistoryChange = result.recoveryId;
+        session->historyJournals.append(result.recoveryId);
     if (success && session->undoingHistory)
-        session->lastHistoryChange.clear();
+        session->historyJournals.removeLast();
     const bool historyUndo = session->undoingHistory;
     session->writingHistory = session->undoingHistory = false;
     if (session->writingRef && !session->undoingRef && !result.recoveryId.isEmpty()
@@ -1189,7 +1258,7 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->writeFeedback.clear();
         session->writeError = false;
     } else if (result.state == WriteState::HistoryPreflight) {
-        session->writeFeedback = tr("History operation stopped. Check for local edits, an active Git operation, a moved source, or unsupported paths.");
+        session->writeFeedback = tr("History operation stopped. Check for local edits, an active Git operation, moved refs, or an unsupported plan.");
     } else if (conflict && !history) {
         session->writeFeedback = tr("Could not stage the conflict. Review the working files and use Undo history if needed.");
     } else if (history) {
@@ -1445,7 +1514,7 @@ QVariantList AppViewModel::sidebarRows() const
         if (pinned)
             label = tr("★ %1").arg(label);
         rows.append(QVariantMap{{"label", label}, {"heading", false}, {"head", current}, {"name", name},
-                                {"local", local}, {"tag", tag}, {"pinned", pinned}, {"hidden", hidden},
+                                {"local", local}, {"remote", ref.kind == core::RefKind::Remote}, {"tag", tag}, {"pinned", pinned}, {"hidden", hidden},
                                 {"commit", QString::fromStdString(ref.directId)}});
         previousKind = kind;
     };
