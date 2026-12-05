@@ -153,6 +153,7 @@ public:
 AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker),
       refresh_([this](int id, const RefreshResult &result) { applyRefresh(id, result); }), diff_(worker_)
 {
+    connect(&hosting_, &HostingViewModel::cloneRequested, this, &AppViewModel::cloneRepository);
     connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);
     connect(&writes_, &GitWriteQueue::stateChanged, this, &AppViewModel::writeStateChanged);
     connect(&writes_, &GitWriteQueue::progressChanged, this, &AppViewModel::writeProgressChanged);

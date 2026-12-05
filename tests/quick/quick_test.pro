@@ -4,6 +4,7 @@ QT += quick qmltest
 include(../../build-settings.pri)
 include(../../src/core/link-core.pri)
 include(../../src/services/git_services.pri)
+include(../../src/services/hosting.pri)
 include(../../src/app/repository_refresh.pri)
 include(../../src/app/diff_model.pri)
 include(../../src/app/graph_lane_item.pri)

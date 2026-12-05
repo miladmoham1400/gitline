@@ -65,7 +65,7 @@ def stage(payload, application, libgit2, notices, qt):
             copy_file(qt["qml"] / module / name, payload / "qml" / module / name)
     copy_file(ROOT / "packaging/windows/qt.conf", payload / "qt.conf")
     for name in ("LICENSE", "THIRD-PARTY-NOTICES.md", "Qt-LGPL-3.txt", "Qt-GPL-3.txt",
-                 "libgit2-COPYING.txt", "ANGLE-LICENSE.txt", "NSIS-COPYING.txt"):
+                 "libgit2-COPYING.txt", "QtKeychain-COPYING.txt", "ANGLE-LICENSE.txt", "NSIS-COPYING.txt"):
         copy_file(notices / name, payload / "licenses" / name)
 
 

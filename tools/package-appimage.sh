@@ -31,13 +31,13 @@ install -m 644 "$repo/packaging/linux/$appid.desktop" "$staging/"
 install -m 644 "$repo/src/app/brand-mark.png" "$staging/$appid.png"
 ln -s "$appid.png" "$staging/.DirIcon"
 install -m 644 "$repo/packaging/linux/qt.conf" "$staging/usr/bin/"
-if [[ $# == 3 ]]; then
-    for name in LICENSE THIRD-PARTY-NOTICES.md Qt-LGPL-3.txt Qt-GPL-3.txt libgit2-COPYING.txt ICU-LICENSE.html AppImage-runtime-LICENSE.txt; do
-        install -m 644 "$3/$name" "$staging/usr/share/licenses/"
-    done
-else
-    install -m 644 "$repo/LICENSE" "$repo/packaging/linux/THIRD-PARTY-NOTICES.md" "$staging/usr/share/licenses/"
+if [[ $# == 2 ]]; then
+    python3 "$repo/tools/collect-release-notices.py" linux "$output/notices"
+    set -- "$@" "$output/notices"
 fi
+for name in LICENSE THIRD-PARTY-NOTICES.md Qt-LGPL-3.txt Qt-GPL-3.txt libgit2-COPYING.txt QtKeychain-COPYING.txt ICU-LICENSE.html AppImage-runtime-LICENSE.txt; do
+    install -m 644 "$3/$name" "$staging/usr/share/licenses/"
+done
 install -m 755 "$binary" "$staging/usr/bin/gitlane"
 
 for module in Core DBus Gui Network Qml QmlModels QmlWorkerScript Quick XcbQpa; do

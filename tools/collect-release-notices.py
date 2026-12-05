@@ -13,6 +13,9 @@ COMMON = {
                       "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"),
     "Qt-GPL-3.txt": ("https://raw.githubusercontent.com/qt/qtbase/v5.14.2/LICENSE.GPL3",
                      "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"),
+    "QtKeychain-COPYING.txt": (
+        "https://raw.githubusercontent.com/frankosterfeld/qtkeychain/0.15.0/COPYING",
+        "ca46b73d5159548ab52834db51f195aa3d1f277f020e9dca92f4beb21b468a50"),
     "libgit2-COPYING.txt": (
         "https://raw.githubusercontent.com/libgit2/libgit2/49e408b3208bc3093757a1c2db938d3590f3f412/COPYING",
         "e0938121c0554985fe17196ac38fc590d149268e9c46e0c0e7a2eae1354fae71"),

@@ -57,7 +57,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+          sudo apt-get install -y build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libsecret-1-dev
 
       - name: Enable Rosetta for the Qt 5.14.2 Intel SDK
         if: runner.os == 'macOS'
@@ -74,11 +74,13 @@ jobs:
           aqt install-qt "${{ matrix.qt-host }}" desktop "$QT_VERSION" "${{ matrix.qt-arch }}" -O "$RUNNER_TEMP/Qt"
           echo "$RUNNER_TEMP/Qt/$QT_VERSION/${{ matrix.qt-dir }}/bin" >> "$GITHUB_PATH"
 
-      - name: Build pinned libgit2 SDK
+      - name: Build pinned Git and keychain SDKs
         shell: bash
         run: |
           python tools/build-libgit2.py "$RUNNER_TEMP/gitlane-deps/libgit2"
           echo "GITLANE_LIBGIT2_PREFIX=$RUNNER_TEMP/gitlane-deps/libgit2" >> "$GITHUB_ENV"
+          python tools/build-qtkeychain.py "$RUNNER_TEMP/gitlane-deps/qtkeychain"
+          echo "GITLANE_QTKEYCHAIN_PREFIX=$RUNNER_TEMP/gitlane-deps/qtkeychain" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/gitlane-deps/libgit2/bin" >> "$GITHUB_PATH"
 
       - name: Build and test on Linux and macOS

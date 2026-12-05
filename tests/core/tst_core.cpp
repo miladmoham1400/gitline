@@ -6,6 +6,8 @@
 #include "git_capabilities.h"
 #include "git_cli.h"
 #include "git_remote.h"
+#include "hosting_provider.h"
+#include "hosting_transport.h"
 #include "repo_settings.h"
 #include "working_status.h"
 
@@ -92,6 +94,110 @@ class CoreTest final : public QObject
     Q_OBJECT
 
 private slots:
+    void githubAuthenticationAndRateLimits()
+    {
+        const GitHubProvider provider;
+        const auto request = provider.request(HostingAction::Account);
+        QCOMPARE(request.url, QUrl("https://api.github.com/user"));
+        const auto good = provider.decode(HostingAction::Account, request, {200, {}, "{\"login\":\"fixture\"}"});
+        QCOMPARE(good.data.value("login").toString(), QString("fixture"));
+        const auto rejected = provider.decode(HostingAction::Account, request, {401, {}, "{\"message\":\"private response\"}"});
+        QVERIFY(rejected.error.contains("rejected"));
+        QVERIFY(!rejected.error.contains("private response"));
+        QVERIFY(rejected.data.isEmpty());
+        const auto primary = provider.decode(HostingAction::Account, request,
+            {403, {{"X-RateLimit-Remaining", "0"}}, "{}"});
+        QVERIFY(primary.error.contains("rate limit"));
+        for (const int code : {403, 429}) {
+            const auto limited = provider.decode(HostingAction::Account, request,
+                {code, {{"Retry-After", "90"}}, "{}"});
+            QVERIFY(limited.error.contains("90 seconds"));
+        }
+        QVERIFY(provider.decode(HostingAction::Account, request, {403, {}, "{}"}).error.contains("permissions"));
+        QVERIFY(!provider.decode(HostingAction::Account, request, {302, {{"Location", "https://elsewhere.invalid"}}, "{}"}).error.isEmpty());
+        QVERIFY(!GitHubProvider::validToken("bogus with newline\n"));
+        QVERIFY(GitHubProvider::validToken("github_pat_example_test_0000"));
+    }
+
+    void githubPaginationAndRepository()
+    {
+        const GitHubProvider provider;
+        QCOMPARE(GitHubProvider::repositoryName("git@github.com:Owner/repo.git"), QString("Owner/repo"));
+        QCOMPARE(GitHubProvider::repositoryName("https://github.com/Owner/repo"), QString("Owner/repo"));
+        QVERIFY(GitHubProvider::repositoryName("https://github.com@elsewhere.invalid/owner/repo").isEmpty());
+        QVERIFY(GitHubProvider::repositoryName("owner/..").isEmpty());
+
+        const auto list = provider.request(HostingAction::Pulls, "Owner/repo", "closed", 2);
+        QCOMPARE(list.url.toString(), QString("https://api.github.com/repos/Owner/repo/pulls?state=closed&per_page=20&page=2"));
+        const QByteArray fixture = "[{\"number\":42,\"title\":\"Fix \\\"quotes\\\"\",\"user\":{\"login\":\"dev\"}}]";
+        const auto page = provider.decode(HostingAction::Pulls, list,
+            {200, {{"Link", "<https://api.github.com/repositories/123/pulls?page=3>; rel=\"next\", <https://api.github.com/repositories/123/pulls?page=7>; rel=\"last\""}}, fixture});
+        QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
+        QCOMPARE(page.data.value("next").toInt(), 3);
+        QCOMPARE(page.data.value("items").toList().first().toMap().value("number").toInt(), 42);
+        for (const auto link : {"<https://elsewhere.invalid/pulls?page=3>; rel=\"next\"",
+                                "<https://api.github.com/pulls?page=2>; rel=\"next\"",
+                                "<http://api.github.com/pulls?page=3>; rel=\"next\""}) {
+            QCOMPARE(provider.decode(HostingAction::Pulls, list, {200, {{"Link", link}}, fixture})
+                         .data.value("next").toInt(), 0);
+        }
+
+        const auto repository = provider.request(HostingAction::Repository, "Owner/repo");
+        const auto metadata = provider.decode(HostingAction::Repository, repository,
+            {200, {}, "{\"full_name\":\"owner/repo\",\"clone_url\":\"https://elsewhere.invalid\",\"default_branch\":\"main\"}"});
+        QCOMPARE(metadata.data.value("cloneUrl").toString(), QString("https://github.com/owner/repo.git"));
+    }
+
+    void githubPullRequestsAndChecks()
+    {
+        const GitHubProvider provider;
+        const auto create = provider.request(HostingAction::Create, "owner/repo", {}, 1,
+                                             {{"title", "Fix"}, {"head", "topic"}, {"base", "main"}, {"body", "Refs #4"}});
+        QCOMPARE(create.url.path(), QString("/repos/owner/repo/pulls"));
+        QCOMPARE(QJsonDocument::fromJson(create.body).object().value("body").toString(), QString("Refs #4"));
+        const QByteArray pull = "{\"number\":42,\"title\":\"Fix\",\"state\":\"closed\",\"merged\":true,\"body\":\"Refs #4\"}";
+        QCOMPARE(provider.decode(HostingAction::Create, create, {201, {}, pull}).data.value("number").toInt(), 42);
+        QVERIFY(!provider.decode(HostingAction::Create, create, {422, {}, "{}"}).error.isEmpty());
+        const auto detail = provider.request(HostingAction::Pull, "owner/repo", "42");
+        QCOMPARE(provider.decode(HostingAction::Pull, detail, {200, {}, pull}).data.value("state").toString(), QString("merged"));
+
+        const auto comments = provider.request(HostingAction::Comments, "owner/repo", "42");
+        QCOMPARE(comments.url.path(), QString("/repos/owner/repo/pulls/42/comments"));
+        QVERIFY(comments.body.isEmpty());
+        const auto review = provider.decode(HostingAction::Comments, comments,
+            {200, {}, "[{\"user\":{\"login\":\"peer\"},\"path\":\"app.cpp\",\"line\":4,\"body\":\"Review text\"}]"});
+        QCOMPARE(review.data.value("items").toList().first().toMap().value("line").toInt(), 4);
+        const auto sha = QString(40, 'a');
+        const auto checks = provider.request(HostingAction::Checks, "owner/repo", sha);
+        QVERIFY(checks.url.path().endsWith("/check-runs"));
+        const auto check = provider.decode(HostingAction::Checks, checks,
+            {200, {}, "{\"check_runs\":[{\"name\":\"build\",\"status\":\"completed\",\"conclusion\":\"success\"}]}"});
+        QCOMPARE(check.data.value("items").toList().first().toMap().value("status").toString(), QString("success"));
+        const auto statuses = provider.request(HostingAction::Statuses, "owner/repo", sha);
+        QVERIFY(statuses.url.path().endsWith("/statuses"));
+        const auto status = provider.decode(HostingAction::Statuses, statuses,
+            {200, {}, "[{\"context\":\"legacy/build\",\"state\":\"pending\"}]"});
+        QCOMPARE(status.data.value("items").toList().first().toMap().value("name").toString(), QString("legacy/build"));
+    }
+
+    void githubPublicHttpsSmoke()
+    {
+        if (!qEnvironmentVariableIsSet("GITLANE_TEST_PUBLIC_GITHUB"))
+            QSKIP("Public network smoke is opt-in");
+        HostingTransport transport;
+        const GitHubProvider provider;
+        const auto request = provider.request(HostingAction::Repository, "octocat/Hello-World");
+        HostingResult result;
+        bool finished = false;
+        transport.send(request, {}, [&](const HostingReply &reply) {
+            result = provider.decode(HostingAction::Repository, request, reply);
+            finished = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(finished, 22000);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.data.value("cloneUrl").toString(), QString("https://github.com/octocat/Hello-World.git"));
+    }
+
     void linksPinnedLibgit2()
     {
         const auto version = gitlane::core::gitBackendVersion();

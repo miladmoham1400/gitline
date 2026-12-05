@@ -21,6 +21,7 @@ Rectangle {
     property bool showingFlow: false
     property bool paletteOpen: false
     property bool preferencesOpen: false
+    property bool hostingOpen: false
     property var previousFocus
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
@@ -117,7 +118,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -208,6 +209,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
+        enabled: !shell.hostingOpen
         spacing: 0
 
         Rectangle {
@@ -255,6 +257,15 @@ Rectangle {
                     visible: shell.designPreview
                     color: theme.muted
                     font.pixelSize: theme.small
+                }
+
+                ShellButton {
+                    id: showGitHub
+                    objectName: "showGitHub"
+                    theme: theme
+                    visible: !shell.designPreview && !!shell.historyController && !!shell.historyController.hosting
+                    label: qsTr("GitHub")
+                    onTriggered: { shell.hostingOpen = true; github.focusPanel() }
                 }
 
                 ShellButton {
@@ -788,6 +799,17 @@ Rectangle {
         theme: theme
         controller: shell.historyController
         onClosed: { shell.forceActiveFocus(); shell.preferencesOpen = false }
+    }
+
+    GitHubPanel {
+        id: github
+        anchors.fill: parent
+        z: 22
+        visible: shell.hostingOpen
+        theme: theme
+        controller: shell.historyController ? shell.historyController.hosting : null
+        remote: shell.remoteInfo
+        onClosed: { shell.hostingOpen = false; showGitHub.forceActiveFocus() }
     }
 
 }
