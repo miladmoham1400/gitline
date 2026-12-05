@@ -41,6 +41,8 @@ struct RepoSession
     QStringList historyJournals;
     std::shared_ptr<const RebasePreview> rebase;
     quint64 rebaseRequest = 0;
+    quint64 predictionRequest = 0;
+    QVariantMap rebasePrediction;
     bool rebasePending = false;
     bool undoingRef = false;
     QString lastRefChange;

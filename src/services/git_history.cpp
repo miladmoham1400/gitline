@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QSet>
 #include <QSaveFile>
+#include <QTemporaryDir>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -444,13 +445,98 @@ bool prepareFastForward(const WriteTarget &target, WritePlan &plan)
     return true;
 }
 
+RebasePrediction predictRebase(const WriteTarget &target, const RebasePreview &preview, const QStringList &order)
+{
+    const RebasePrediction unavailable{QStringLiteral("unavailable"), {}, {}};
+    if (!preview.error.isEmpty() || order.size() != preview.commits.size())
+        return unavailable;
+
+    QSet<QString> remaining;
+    for (const auto &step : preview.commits)
+        remaining.insert(step.id);
+    for (const auto &id : order) {
+        if (!remaining.remove(id))
+            return unavailable;
+    }
+    if (order.isEmpty())
+        return {QStringLiteral("clean"), {}, {}};
+
+    core::detail::Libgit2Session lib;
+    if (!lib.initialized || target.commonDirectory.isEmpty())
+        return unavailable;
+    QTemporaryDir directory(QDir::temp().filePath(QStringLiteral("gitlane-rebase-XXXXXX")));
+    if (!directory.isValid())
+        return unavailable;
+    git_repository *raw = nullptr;
+    git_repository_init_options init = GIT_REPOSITORY_INIT_OPTIONS_INIT;
+    init.flags = GIT_REPOSITORY_INIT_BARE | GIT_REPOSITORY_INIT_NO_REINIT;
+    if (git_repository_init_ext(&raw, directory.path().toUtf8().constData(), &init) != 0)
+        return unavailable;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> sandbox(raw, git_repository_free);
+    git_odb *rawOdb = nullptr;
+    if (git_repository_odb(&rawOdb, sandbox.get()) != 0)
+        return unavailable;
+    const std::unique_ptr<git_odb, decltype(&git_odb_free)> odb(rawOdb, git_odb_free);
+    const auto objects = QDir(target.commonDirectory).filePath("objects").toUtf8();
+    if (git_odb_add_disk_alternate(odb.get(), objects.constData()) != 0)
+        return unavailable;
+
+    auto parent = commitAt(sandbox.get(), preview.onto);
+    git_merge_options options = GIT_MERGE_OPTIONS_INIT;
+    options.flags &= ~GIT_MERGE_FIND_RENAMES;
+    for (const auto &id : order) {
+        const auto commit = commitAt(sandbox.get(), id);
+        git_index *rawIndex = nullptr;
+        if (!parent || !commit || git_cherrypick_commit(&rawIndex, sandbox.get(), commit.get(), parent.get(), 0, &options) != 0)
+            return unavailable;
+        const std::unique_ptr<git_index, decltype(&git_index_free)> index(rawIndex, git_index_free);
+        if (git_index_has_conflicts(index.get())) {
+            QSet<QString> paths;
+            for (size_t i = 0; i < git_index_entrycount(index.get()); ++i) {
+                const auto *entry = git_index_get_byindex(index.get(), i);
+                if (git_index_entry_stage(entry) != 0)
+                    paths.insert(QString::fromUtf8(entry->path));
+                if (paths.size() >= 200)
+                    break;
+            }
+            auto sorted = paths.values();
+            sorted.sort(Qt::CaseSensitive);
+            return {QStringLiteral("conflict"), id, sorted};
+        }
+        git_oid treeId{};
+        git_tree *rawTree = nullptr;
+        if (git_index_write_tree_to(&treeId, index.get(), sandbox.get()) != 0 ||
+            git_tree_lookup(&rawTree, sandbox.get(), &treeId) != 0)
+            return unavailable;
+        const Tree tree(rawTree, git_tree_free);
+        const git_commit *parents[] = {parent.get()};
+        git_oid next{};
+        const auto *author = git_commit_author(commit.get());
+        if (git_commit_create(&next, sandbox.get(), nullptr, author, author, nullptr, "GitLane rebase preview",
+                              tree.get(), 1, parents) != 0)
+            return unavailable;
+        git_commit *nextCommit = nullptr;
+        if (git_commit_lookup(&nextCommit, sandbox.get(), &next) != 0)
+            return unavailable;
+        parent.reset(nextCommit);
+    }
+    return {QStringLiteral("clean"), {}, {}};
+}
+
 RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream)
 {
     core::detail::Libgit2Session lib;
     git_repository *raw = nullptr;
     if (!target.bare && lib.initialized && git_repository_open(&raw, target.directory.toUtf8().constData()) == 0) {
         const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
-        return inspectRebase(repo.get(), upstream);
+        auto preview = inspectRebase(repo.get(), upstream);
+        if (preview.error.isEmpty()) {
+            QStringList order;
+            for (const auto &commit : preview.commits)
+                order << commit.id;
+            preview.prediction = predictRebase(target, preview, order);
+        }
+        return preview;
     }
     RebasePreview failed;
     failed.error = QObject::tr("The repository is unavailable for rebase.");

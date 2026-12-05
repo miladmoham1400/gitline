@@ -26,6 +26,10 @@ struct RecoveryPreview
     unsigned scopes = 0;
     QString state;
     QStringList differences;
+    QString ref;
+    QString before;
+    QString after;
+    QString restoredUtc;
 };
 
 class GitRecovery
@@ -38,6 +42,7 @@ public:
     RecoveryPreview inspect(const QString &id) const;
     QStringList entries() const;
     QVector<RecoveryPreview> catalog() const;
+    QVector<RecoveryPreview> timeline() const;
     int prune(const QDateTime &now) const;
     bool markUnused(const QString &id) const;
     bool restore(const QString &id, const QByteArray &observedState, unsigned &affected) const;

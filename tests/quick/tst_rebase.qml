@@ -14,10 +14,15 @@ Item {
         property var historyHead: ({id: "topic-commit", branch: "topic"})
         property var rebasePreview: ({
             branch: "topic", head: "topic-commit", upstream: "main", onto: "main-commit",
+            prediction: {state: "conflict", commit: "id-first", paths: ["tracked.txt"]},
             commits: [{id:"id-first", subject:"First", message:"First"},
                       {id:"id-second", subject:"Second", message:"Second"}]
         })
+        property var rebasePrediction: ({})
         signal requested(bool interactive, var items)
+        function previewRebaseOrder(order) {
+            rebasePrediction = {state: "clean", order: order.join(" ")}
+        }
         function runRebase(interactive, items) { requested(interactive, items) }
     }
 
@@ -70,10 +75,15 @@ Item {
             verify(planner.visible)
             verify(findChild(planner, "rebaseRefPreview").text.indexOf("topic") >= 0)
             compare(submitted.count, 0)
+            var prediction = findChild(planner, "rebaseConflictPrediction")
+            verify(prediction.text.indexOf("First predicted conflict") === 0)
             mouseClick(findChild(planner, "toggleInteractiveRebase"))
             drag(findChild(planner, "rebaseDrag:id-second"), findChild(planner, "rebaseRow:id-first"))
             tryCompare(planner, "selectedId", "id-second")
             compare(planner.selectedRow, 0)
+            compare(prediction.text, "The replay order changed.")
+            mouseClick(findChild(planner, "recheckRebaseConflicts"))
+            compare(prediction.text, "No conflicts detected in the isolated preview.")
             mouseClick(findChild(planner, "rebaseAction:reword"))
             var editor = findChild(planner, "rebaseMessage")
             tryVerify(function() { return editor.visible && editor.activeFocus })

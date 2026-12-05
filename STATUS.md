@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start [GL-029](docs/tasks.md#gl-029) on a fresh branch from updated main.
+- Next step — Start [GL-030](docs/tasks.md#gl-030) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -43,7 +43,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-026](docs/tasks.md#gl-026) | DONE |
 | [GL-027](docs/tasks.md#gl-027) | TODO |
 | [GL-028](docs/tasks.md#gl-028) | TODO |
-| [GL-029](docs/tasks.md#gl-029) | TODO |
+| [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | TODO |
 | [GL-031](docs/tasks.md#gl-031) | TODO |
 | [GL-032](docs/tasks.md#gl-032) | TODO |
@@ -52,6 +52,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-029 / codex/gl-029
+- Completed — The [rebase planner](docs/history-operations.md#predicting-rebase-conflicts) simulates the original or revised commit order in a temporary bare repository and displays the first predicted conflict and affected paths. The [recovery timeline](docs/recovery.md#recovery-timeline) combines read-only HEAD and branch reflog events with verifiable journal snapshots and completed restores.
+- Verified — Linux Release build, 51 passing Core checks, 47 passing Qt Quick checks, application and repository smoke, and the standalone GitLab HTTPS regression. The linked-worktree fixture verified the predicted conflict against Git and checked refs, source objects, reflog, byte-identical index, and staged, unstaged, and untracked content. The recovery fixtures confirmed read-only event handling, snapshot availability, stale restore rejection, and interrupted recovery. Focused rebase and recovery tests also passed on Ubuntu 24.04 with Git 2.43.0.
+- Packaging — The AppImage passed startup and repository smoke on SDK-free Ubuntu 24.04. Download size is 23,534,072 bytes, up 12,288 from GL-026. Extracted size is 62,186,754 bytes. Both remain below the release caps. The test artifact remains in `build/gl029/package/`. Windows and macOS were not verified locally.
+- Next step — Start GL-030 for commit splitting and autosquash. Keep the existing rebase validation and isolated conflict prediction intact.
+
+## Previous GL-026 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-026 / codex/gl-026
 - Completed — Added hosted and self-managed GitLab, project browsing, merge requests and confirmation, pipeline and commit statuses, read-only discussions, issue links, and clone. The Attention panel combines account-specific GitHub and GitLab pages and routes items back to the provider. Credentials are scoped to a canonical HTTPS instance, including its port and installation path. See the [GitLab hosting guide](docs/gitlab-hosting.md).

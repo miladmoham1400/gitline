@@ -504,7 +504,7 @@ void GitWriteQueue::listRecovery(const WriteTarget &target)
 void GitWriteQueue::catalogRecovery(const WriteTarget &target, quint64 review)
 {
     QMetaObject::invokeMethod(worker_, [this, target, review] {
-        const auto entries = GitRecovery(target).catalog();
+        const auto entries = GitRecovery(target).timeline();
         QMetaObject::invokeMethod(this, [this, target, entries, review] {
             emit recoveryCatalog(target, entries, review);
         }, Qt::QueuedConnection);

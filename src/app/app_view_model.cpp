@@ -173,10 +173,16 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
             QSet<QString> available;
             for (const auto &entry : entries) {
                 session->recoveryRows << QVariantMap{{"id", entry.id}, {"summary", entry.summary},
-                    {"phase", entry.phase}, {"utc", entry.utc}};
+                    {"phase", entry.phase}, {"utc", entry.utc}, {"ref", entry.ref},
+                    {"before", entry.before}, {"after", entry.after}};
                 if (entry.phase == "completed" || entry.phase == "prepared" || entry.phase == "restoring")
                     available.insert(entry.id);
             }
+            if (session->recoveryReview.phase == "reflog" &&
+                std::none_of(entries.begin(), entries.end(), [&](const RecoveryPreview &entry) {
+                    return entry.id == session->recoveryReview.id;
+                }))
+                session->recoveryReview = {};
             if (!available.contains(session->lastRefChange)) session->lastRefChange.clear();
             if (!available.contains(session->lastDiscard)) session->lastDiscard.clear();
             session->historyJournals.erase(std::remove_if(session->historyJournals.begin(), session->historyJournals.end(),
@@ -324,6 +330,7 @@ void AppViewModel::openRepository(const QString &path)
     emit fileInvestigationChanged();
     emit repositoryToolsChanged();
     emit rebaseChanged();
+    emit rebasePredictionChanged();
     emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
@@ -397,6 +404,7 @@ void AppViewModel::activateRepository(int id)
     emit fileInvestigationChanged();
     emit repositoryToolsChanged();
     emit rebaseChanged();
+    emit rebasePredictionChanged();
     emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
@@ -433,6 +441,7 @@ void AppViewModel::closeRepository(int id)
         emit fileInvestigationChanged();
         emit repositoryToolsChanged();
         emit rebaseChanged();
+        emit rebasePredictionChanged();
         emit recoveryChanged();
         emit patchChanged();
         emit commitDraftChanged();
@@ -1141,6 +1150,42 @@ bool AppViewModel::historyWritable() const
     return changesWritable() && amendAvailable();
 }
 
+static QVariantMap predictionDetails(const RebasePrediction &prediction, const QString &order = {})
+{
+    return {{"state", prediction.state}, {"commit", prediction.commit}, {"paths", prediction.paths}, {"order", order}};
+}
+
+QVariantMap AppViewModel::rebasePrediction() const
+{
+    const auto *session = activeSession();
+    return session ? session->rebasePrediction : QVariantMap{};
+}
+
+void AppViewModel::previewRebaseOrder(const QStringList &order)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (!historyWritable() || session == sessions_.end() || !session->rebase || session->rebasePending ||
+        !session->rebase->error.isEmpty() || order.size() != session->rebase->commits.size())
+        return;
+    const auto revision = ++session->predictionRequest;
+    const auto id = session->id;
+    const auto key = order.join(' ');
+    const auto preview = session->rebase;
+    session->rebasePrediction = {{"state", "pending"}, {"order", key}};
+    emit rebasePredictionChanged();
+    QMetaObject::invokeMethod(worker_, [this, revision, id, order, key, preview, target = session->writeTarget] {
+        const auto result = predictionDetails(predictRebase(target, *preview, order), key);
+        QMetaObject::invokeMethod(this, [this, revision, id, result] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->predictionRequest != revision)
+                return;
+            session->rebasePrediction = result;
+            if (activeId_ == id)
+                emit rebasePredictionChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
 QVariantMap AppViewModel::rebasePreview() const
 {
     const auto *session = activeSession();
@@ -1156,7 +1201,8 @@ QVariantMap AppViewModel::rebasePreview() const
         commits << QVariantMap{{"id", commit.id}, {"subject", commit.subject}, {"message", commit.message}};
     const auto prefix = preview.upstream.startsWith("refs/heads/") ? 11 : 13;
     return {{"branch", preview.branch}, {"head", preview.head}, {"upstream", preview.upstream.mid(prefix)},
-            {"onto", preview.onto}, {"base", preview.base}, {"commits", commits}, {"error", preview.error}};
+            {"onto", preview.onto}, {"upstreamRef", preview.upstream}, {"base", preview.base}, {"commits", commits}, {"error", preview.error},
+            {"prediction", predictionDetails(preview.prediction)}};
 }
 
 void AppViewModel::previewRebase(const QString &upstream)
@@ -1168,7 +1214,10 @@ void AppViewModel::previewRebase(const QString &upstream)
     const auto id = session->id;
     session->rebasePending = true;
     session->rebase.reset();
+    ++session->predictionRequest;
+    session->rebasePrediction.clear();
     emit rebaseChanged();
+    emit rebasePredictionChanged();
     QMetaObject::invokeMethod(worker_, [this, revision, id, upstream, target = session->writeTarget] {
         auto preview = std::make_shared<const RebasePreview>(readRebasePreview(target, upstream));
         QMetaObject::invokeMethod(this, [this, revision, id, preview] {
@@ -1202,7 +1251,10 @@ void AppViewModel::runRebase(bool interactive, const QVariantList &items)
     plan.expectedHead = ExpectedWriteHead{preview.head, preview.branch};
     plan.rebase = std::move(request);
     session->rebase.reset();
+    ++session->predictionRequest;
+    session->rebasePrediction.clear();
     emit rebaseChanged();
+    emit rebasePredictionChanged();
     submitChangesPlan(plan, false);
 }
 
@@ -1617,13 +1669,17 @@ QVariantMap AppViewModel::recoveryReview() const
     if (!session || session->recoveryReview.id.isEmpty())
         return {};
     const auto &review = session->recoveryReview;
-    QStringList scopes{tr("HEAD")};
+    if (review.phase == "reflog")
+        return {{"id", review.id}, {"phase", review.phase}, {"summary", review.summary}, {"state", review.state},
+                {"ref", review.ref}, {"before", review.before}, {"after", review.after}};
+    QStringList scopes;
+    if (review.scopes & Head) scopes << tr("HEAD");
     if (review.scopes & Refs) scopes << tr("References");
     if (review.scopes & Index) scopes << tr("Index");
     if (review.scopes & Worktree) scopes << tr("Working files");
     return {{"id", review.id}, {"summary", review.summary}, {"phase", review.phase},
             {"state", review.state}, {"paths", review.paths}, {"refs", review.refs},
-            {"differences", review.differences}, {"scopes", scopes.join(", ")}};
+            {"differences", review.differences}, {"scopes", scopes.join(", ")}, {"originalUtc", review.utc}};
 }
 
 QString AppViewModel::recoveryFeedback() const
@@ -1660,6 +1716,25 @@ void AppViewModel::reviewRecovery(const QString &journal)
         return;
     session->recoveryReview = {};
     session->recoveryFeedback.clear();
+    if (journal.startsWith("reflog:")) {
+        session->recoveryInspection = 0;
+        for (const auto &row : session->recoveryRows) {
+            const auto entry = row.toMap();
+            if (entry.value("id").toString() != journal)
+                continue;
+            auto &review = session->recoveryReview;
+            review.id = journal;
+            review.summary = entry.value("summary").toString();
+            review.phase = "reflog";
+            review.state = "read-only";
+            review.ref = entry.value("ref").toString();
+            review.before = entry.value("before").toString();
+            review.after = entry.value("after").toString();
+            break;
+        }
+        emit recoveryChanged();
+        return;
+    }
     session->recoveryInspection = nextRecoveryRequest_++;
     writes_.inspect(session->writeTarget, journal, session->recoveryInspection);
     emit recoveryChanged();

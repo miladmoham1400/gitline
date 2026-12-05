@@ -39,3 +39,9 @@ Select an entry to see its operation, affected scopes, refs, and paths. Recovery
 Branch switching is non-destructive. Git refuses overlapping edits and ignored-file collisions. Switch back to the original branch if needed. Clone creates a new directory. Fetch updates the remote-tracking cache and transfers objects. Undo does not rewind fetched refs, delete transferred objects or cloned folders, or reverse remote publication. A normal push or force-push changes the remote repository, and recovery is limited to local snapshots. Reflogs, Git object storage, hook side effects, and changes made directly in Git outside these protected actions are outside the undo snapshot.
 
 The Core integration fixtures run in the standard build workflow. A failed recovery assertion fails the Core test and the corresponding CI job.
+
+## Recovery timeline
+
+Open **Recovery** to see a single timeline of journal entries and recent reference changes. Reflog events show the ref and its before and after commit IDs. GitLane reads up to 100 events each from the active worktree's HEAD and its checked-out branch, skips individual logs over 2 MiB, and combines duplicate transitions. Reflog rows provide context and have no restore action.
+
+Select a journal entry to verify its snapshot, backup refs, and current repository state. Restore becomes available only after this check. The write queue rechecks the reviewed state before applying the snapshot. A completed restore moves the journal row to the restore time and keeps the original snapshot time in its details. Older journals without a restore timestamp still display their saved time. The cleanup command applies only to journals.

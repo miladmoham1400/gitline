@@ -8,6 +8,9 @@ Rectangle {
     readonly property var review: controller ? controller.recoveryReview : ({})
     readonly property bool busy: !!controller && (controller.recoveryBusy || controller.changesBusy)
     property string confirmation: ""
+    readonly property bool hasJournal: !!controller && controller.recoveryRows.some(function(row) {
+        return row.phase !== "reflog"
+    })
     signal closed()
 
     color: theme.canvas
@@ -25,6 +28,7 @@ Rectangle {
 
     function phaseLabel(phase) {
         switch (phase) {
+        case "reflog": return qsTr("Reflog")
         case "prepared": return qsTr("Interrupted")
         case "restoring": return qsTr("Restore interrupted")
         case "completed": return qsTr("Completed")
@@ -45,6 +49,14 @@ Rectangle {
             for (var i = 0; i < values.length; i++)
                 result.push({label: values[i], heading: false})
         }
+        if (review.phase === "reflog") {
+            add(qsTr("Reference"), [review.ref])
+            add(qsTr("Before"), [review.before])
+            add(qsTr("After"), [review.after])
+            return result
+        }
+        if (review.phase === "undone" && review.originalUtc)
+            add(qsTr("Original snapshot"), [review.originalUtc])
         add(qsTr("Changed since the journal snapshot"), review.differences)
         add(qsTr("References"), review.refs)
         add(qsTr("Working files"), review.paths)
@@ -60,7 +72,7 @@ Rectangle {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: qsTr("Recovery")
+                text: qsTr("Recovery timeline")
                 color: theme.text
                 font.pixelSize: theme.body
                 font.bold: true
@@ -83,7 +95,7 @@ Rectangle {
             color: theme.muted
             font.pixelSize: theme.small
             wrapMode: Text.Wrap
-            text: qsTr("Review local snapshots for this worktree. Recovery cannot reverse a push or change a remote repository.")
+            text: qsTr("Review reference changes and local undo snapshots for this worktree.")
         }
 
         GridLayout {
@@ -163,7 +175,7 @@ Rectangle {
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: !!panel.review.id
+                    visible: !!panel.review.id && panel.review.phase !== "reflog"
                     text: qsTr("%1 · %2").arg(panel.phaseLabel(panel.review.phase)).arg(panel.review.scopes || "")
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
@@ -175,10 +187,12 @@ Rectangle {
                     visible: !!panel.review.id
                     wrapMode: Text.Wrap
                     color: panel.review.state === "changed" || panel.review.state === "unavailable" ? theme.danger : theme.muted
-                    text: panel.review.state === "changed" ? qsTr("The repository changed after this entry. Restore is blocked.")
+                    text: panel.review.phase === "reflog" ? qsTr("Read-only reference event. Restore requires a journal snapshot.")
+                        : panel.review.state === "changed" ? qsTr("The repository changed after this entry. Restore is blocked.")
                         : panel.review.state === "unavailable" ? qsTr("The snapshot or its backup refs could not be verified.")
                         : panel.review.phase === "prepared" ? qsTr("The operation was interrupted. Confirm only after reviewing the differences.")
                         : panel.review.phase === "restoring" ? qsTr("A previous restore was interrupted. Review the current state before resuming.")
+                        : panel.review.state === "ready" ? qsTr("The snapshot is ready to restore.")
                         : ""
                 }
 
@@ -222,7 +236,7 @@ Rectangle {
             ShellButton {
                 objectName: "restoreRecovery"
                 theme: panel.theme
-                visible: !!panel.review.id && panel.confirmation !== "prune"
+                visible: !!panel.review.id && panel.review.phase !== "reflog" && panel.confirmation !== "prune"
                 enabled: !panel.busy && panel.review.state === "ready"
                 label: panel.confirmation === "restore" ? qsTr("Confirm restore")
                     : panel.review.phase === "restoring" ? qsTr("Resume restore") : qsTr("Restore")
@@ -237,7 +251,7 @@ Rectangle {
                 objectName: "pruneRecovery"
                 theme: panel.theme
                 visible: panel.confirmation !== "restore"
-                enabled: !panel.busy && history.count > 0
+                enabled: !panel.busy && panel.hasJournal
                 label: panel.confirmation === "prune" ? qsTr("Confirm cleanup") : qsTr("Clean up expired entries")
                 onTriggered: {
                     if (panel.confirmation === "prune") {

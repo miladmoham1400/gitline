@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace gitlane {
@@ -30,6 +31,13 @@ struct RebaseCommit
     QString message;
 };
 
+struct RebasePrediction
+{
+    QString state;
+    QString commit;
+    QStringList paths;
+};
+
 struct RebasePreview
 {
     QString branch;
@@ -38,6 +46,7 @@ struct RebasePreview
     QString onto;
     QString base;
     QString error;
+    RebasePrediction prediction;
     QVector<RebaseCommit> commits; // Oldest first.
 };
 
@@ -58,6 +67,7 @@ struct RebaseRequest
 };
 
 RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream);
+RebasePrediction predictRebase(const WriteTarget &target, const RebasePreview &preview, const QStringList &order);
 bool prepareFastForward(const WriteTarget &target, WritePlan &plan);
 bool prepareRebaseWrite(const WriteTarget &target, const QString &executable, WritePlan &plan);
 // The sequence editor is invoked by Git for the initial interactive command.
