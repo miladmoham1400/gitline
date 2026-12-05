@@ -16,6 +16,7 @@ struct GitCommand
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     int timeoutMs = 0;
     QByteArray input;
+    bool network = false;
 };
 
 class GitCli final : public QObject

@@ -6,8 +6,8 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — None
 - Working branch — main
-- Next step — Create the GL-016 branch from updated main when taking the next turn.
-- Recorded blocker — GitHub Actions runners are blocked by the account billing or spending limit. Restore Actions access and rerun GL-015 for Windows and macOS verification.
+- Next step — Create the GL-017 branch from updated main when taking the next turn. Restore CI access before verifying cross-platform release packages.
+- Recorded blocker — GitHub Actions runners are blocked by account billing or the spending limit. Restore Actions access and rerun GL-015 and GL-016 for Windows and macOS verification.
 
 ## Task Status
 
@@ -30,7 +30,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-013](docs/tasks.md#gl-013) | DONE |
 | [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | DONE |
-| [GL-016](docs/tasks.md#gl-016) | TODO |
+| [GL-016](docs/tasks.md#gl-016) | DONE |
 | [GL-017](docs/tasks.md#gl-017) | TODO |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
 | [GL-019](docs/tasks.md#gl-019) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-016 / codex/gl-016
+- Completed — Added clone, remote-tracking fetch, fast-forward-only pull, branch push, explicit expected-OID force-push leases, progress, and sanitized remote errors. Git uses configured authentication and writes through the queue. The Remote panel explains why local undo cannot reverse a remote publication.
+- Verified locally — Real bare-remote fixtures verified clone, refusal of an existing destination, fetch, pull, push, stale-lease rejection without remote mutation, a fresh explicit lease, and refusal to merge diverged history. Credential helper and trace suppression checks passed. The minimum-size keyboard test covered the clone form. Linux passed 26 Core checks, 19 Qt Quick checks, repository smoke, and all 10,000-file refresh scenarios. The local AppImage started at 23,157,240 download bytes and 61,194,648 extracted bytes.
+- CI availability — [Run 47502160275](https://github.com/miladmoham1400/gitline/actions/runs/47502160275) did not start any job. GitHub reported failed account payments or the spending limit. GL-016 acceptance was verified locally and main has no required status checks. Windows and macOS verification remains pending until Actions access is restored.
+- Next step — Start [GL-017](docs/tasks.md#gl-017) from updated main on its own branch when taking the next turn. The [remote workflow](docs/remotes.md) documents synchronization and lease behavior.
+
+## Previous GL-015 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-015 / codex/gl-015
 - Completed — Added local branch creation, rename, safe deletion, and switching, worktree-local pinning and hiding, and lightweight and annotated tag management. Ref writes use the queue, guard stale targets, and support journal undo. Branch recovery also restores local branch configuration and rejects ref changes that would affect another worktree's checked-out branch.

@@ -65,10 +65,12 @@ GitCommand boundGitCommand(const WriteTarget &target, const QString &executable,
                              "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX",
                              "GIT_NAMESPACE", "GIT_QUARANTINE_PATH", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"})
         command.environment.remove(QString::fromLatin1(name));
-    command.environment.insert(QStringLiteral("GIT_DIR"), target.gitDirectory);
-    command.environment.insert(QStringLiteral("GIT_COMMON_DIR"), target.commonDirectory);
-    if (!target.bare)
-        command.environment.insert(QStringLiteral("GIT_WORK_TREE"), target.directory);
+    if (!target.standalone) {
+        command.environment.insert(QStringLiteral("GIT_DIR"), target.gitDirectory);
+        command.environment.insert(QStringLiteral("GIT_COMMON_DIR"), target.commonDirectory);
+        if (!target.bare)
+            command.environment.insert(QStringLiteral("GIT_WORK_TREE"), target.directory);
+    }
     return command;
 }
 
@@ -94,7 +96,7 @@ public:
 
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
-        if (target.commonDirectory.isEmpty() || target.gitDirectory.isEmpty() || target.directory.isEmpty()
+        if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
             || executable.isEmpty() || plan.steps.isEmpty()
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
@@ -159,6 +161,8 @@ private:
         int progress = -1;
         unsigned affected = 0;
         bool cancelling = false;
+        bool staleLease = false;
+        QByteArray pushStatusTail;
         std::unique_ptr<QLockFile> recoveryLock;
     };
 
@@ -181,7 +185,7 @@ private:
     void deliver(const WriteTarget &target, const WriteResult &result)
     {
         QMetaObject::invokeMethod(owner_, [owner = owner_, target, result] {
-            if (result.affectedScopes)
+            if (result.affectedScopes && !target.standalone)
                 emit owner->repositoryChanged(target, result.affectedScopes);
             emit owner->stateChanged(result.id, result.state);
             emit owner->finished(result);
@@ -203,7 +207,16 @@ private:
             lane.affected = 0;
             lane.progress = -1;
             lane.cancelling = false;
+            lane.staleLease = false;
+            lane.pushStatusTail.clear();
             const auto &job = lane.current;
+            const QFileInfo destination(job.plan.cloneDestination);
+            if ((!job.plan.cloneDestination.isEmpty() && (destination.exists() || destination.isSymLink()))
+                || (!job.plan.remoteName.isEmpty() && !core::hasRemote(job.target.directory.toUtf8().toStdString(),
+                                                                      job.plan.remoteName.toUtf8().toStdString()))) {
+                deliver(job.target, {job.id, WriteState::Failed});
+                continue;
+            }
             if (!job.undo && !matchesHead(job.target, job.plan.expectedHead)) {
                 deliver(job.target, {job.id, WriteState::StaleHead});
                 continue;
@@ -262,14 +275,26 @@ private:
         connect(cli, &GitCli::progress, this, [this, &lane](int value) {
             progress(lane, (100 * lane.completed + value) / lane.current.plan.steps.size());
         });
+        if (lane.current.plan.explicitLease) {
+            connect(cli, &GitCli::standardOutput, this, [&lane](const QByteArray &bytes) {
+                const auto status = lane.pushStatusTail + bytes;
+                lane.staleLease |= status.contains("\t[rejected] (stale info)");
+                lane.pushStatusTail = status.right(40);
+            });
+        }
         connect(cli, &GitCli::finished, this, [this, key](GitCli::Outcome outcome, int exitCode) {
             auto &lane = lanes_.at(key);
             if (outcome == GitCli::Outcome::Success) {
                 ++lane.completed;
                 progress(lane, 100 * lane.completed / lane.current.plan.steps.size());
                 if (!lane.cancelling && lane.completed < lane.current.plan.steps.size()) {
-                    startStep(lane);
-                    return;
+                    const auto &job = lane.current;
+                    if (job.plan.remoteName.isEmpty() || matchesHead(job.target, job.plan.expectedHead)) {
+                        startStep(lane);
+                        return;
+                    }
+                    // Fetch completed, but an external checkout moved HEAD.
+                    outcome = GitCli::Outcome::Failed;
                 }
             }
             auto value = outcome != GitCli::Outcome::Success && outcome != GitCli::Outcome::Cancelled
@@ -278,6 +303,8 @@ private:
                     ? WriteState::Cancelled
                 : WriteState::Succeeded;
             const auto &job = lane.current;
+            if (value == WriteState::PartialFailure && lane.staleLease)
+                value = WriteState::StaleLease;
             if (!job.journal.isEmpty() && !GitRecovery(job.target).seal(job.journal) && lane.affected)
                 value = WriteState::PartialFailure;
             deliver(job.target, {job.id, value, lane.completed, exitCode, lane.affected, job.journal});
@@ -305,6 +332,9 @@ private:
         const auto &step = lane.current.plan.steps.at(lane.completed);
         auto command = boundGitCommand(lane.current.target, lane.current.executable, step.arguments);
         command.input = step.input;
+        command.network = step.network;
+        if (lane.current.plan.explicitLease)
+            command.environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
         lane.cli->start(command);
     }
 

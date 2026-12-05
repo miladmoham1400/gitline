@@ -10,6 +10,11 @@ Rectangle {
     property string operationName
     property var repositoryTabs: []
     property var sidebarRows: []
+    property var remoteInfo: ({})
+    property bool remotePanelOpen: false
+    property var getRemoteLease
+    signal cloneRequested(string source, string destination)
+    signal remoteRequested(string action, string remote, string branch, string lease)
     property bool refCanUndo
     signal refRequested(string action, string name, string value, string message)
     signal hiddenRefsRequested()
@@ -157,8 +162,21 @@ Rectangle {
             tabs: shell.repositoryTabs
             activeId: shell.activeRepository
             onOpenRequested: shell.repositoryOpenRequested(path)
+            remoteOpen: shell.remotePanelOpen
+            onRemoteRequested: shell.remotePanelOpen = !shell.remotePanelOpen
             onActivateRequested: shell.repositoryActivateRequested(tabId)
             onCloseRequested: shell.repositoryCloseRequested(tabId)
+        }
+
+        RemotePanel {
+            Layout.fillWidth: true
+            visible: !shell.designPreview && shell.remotePanelOpen
+            theme: theme
+            info: shell.remoteInfo
+            repositoryId: shell.activeRepository
+            lookupLease: shell.getRemoteLease
+            onCloneRequested: shell.cloneRequested(source, destination)
+            onOperationRequested: shell.remoteRequested(action, remote, branch, lease)
         }
 
         RowLayout {

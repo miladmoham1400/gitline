@@ -10,6 +10,10 @@ Shell {
     operationName: appViewModel.operationName
     repositoryTabs: appViewModel.repositoryTabs
     sidebarRows: appViewModel.sidebarRows
+    remoteInfo: appViewModel.remoteInfo
+    getRemoteLease: function(remote, branch) { return appViewModel.remoteLease(remote, branch) }
+    onCloneRequested: appViewModel.cloneRepository(source, destination)
+    onRemoteRequested: appViewModel.runRemote(action, remote, branch, lease)
     refCanUndo: appViewModel.refCanUndo
     onRefRequested: appViewModel.changeRef(action, name, value, message)
     onHiddenRefsRequested: appViewModel.toggleHiddenRefs()

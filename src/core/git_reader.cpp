@@ -37,8 +37,25 @@ RepositoryHead readHead(git_repository *repository)
     if (id.empty())
         return {};
     const bool branch = git_reference_is_branch(head.get());
-    return {branch ? HeadState::Branch : HeadState::Detached,
-            branch ? git_reference_shorthand(head.get()) : "", std::move(id)};
+    RepositoryHead snapshotHead{branch ? HeadState::Branch : HeadState::Detached,
+                          branch ? git_reference_shorthand(head.get()) : "", std::move(id)};
+    if (branch) {
+        git_buf remote = GIT_BUF_INIT;
+        git_buf merge = GIT_BUF_INIT;
+        const auto *fullName = git_reference_name(head.get());
+        if (git_branch_upstream_remote(&remote, repository, fullName) == 0
+            && git_branch_upstream_merge(&merge, repository, fullName) == 0) {
+            constexpr std::string_view prefix("refs/heads/");
+            std::string_view upstream(merge.ptr, merge.size);
+            if (upstream.substr(0, prefix.size()) == prefix) {
+                snapshotHead.upstreamRemote.assign(remote.ptr, remote.size);
+                snapshotHead.upstreamBranch = upstream.substr(prefix.size());
+            }
+        }
+        git_buf_dispose(&remote);
+        git_buf_dispose(&merge);
+    }
+    return snapshotHead;
 }
 
 bool readRefs(git_repository *repository, std::vector<RepositoryRef> &refs)
@@ -143,6 +160,12 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
         snapshot->refs.clear();
         if (!readRefs(repository.get(), snapshot->refs))
             return {};
+        git_strarray remotes{};
+        snapshot->remotes.clear();
+        if (git_remote_list(&remotes, repository.get()) == 0)
+            for (std::size_t i = 0; i < remotes.count; ++i)
+                snapshot->remotes.emplace_back(remotes.strings[i]);
+        git_strarray_dispose(&remotes);
     }
 
     const char *workDirectory = git_repository_workdir(repository.get());
@@ -151,6 +174,20 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     snapshot->commonDirectory = git_repository_commondir(repository.get());
     snapshot->bare = git_repository_is_bare(repository.get());
     return snapshot;
+}
+
+bool hasRemote(const std::string &directory, const std::string &name)
+{
+    detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!lib.initialized || git_repository_open(&raw, directory.c_str()) != 0)
+        return false;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repository(raw, git_repository_free);
+    git_remote *remote = nullptr;
+    if (git_remote_lookup(&remote, raw, name.c_str()) != 0)
+        return false;
+    git_remote_free(remote);
+    return true;
 }
 
 bool validLocalRefName(const std::string &name, bool tag)
