@@ -58,6 +58,7 @@ struct RebaseRequest
 };
 
 RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream);
+bool prepareFastForward(const WriteTarget &target, WritePlan &plan);
 bool prepareRebaseWrite(const WriteTarget &target, const QString &executable, WritePlan &plan);
 // The sequence editor is invoked by Git for the initial interactive command.
 int writeRebaseSequence(const QString &todoPath);

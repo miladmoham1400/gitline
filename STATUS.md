@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — None
-- Next step — Start [GL-021](docs/tasks.md#gl-021) on a fresh branch from updated main.
+- Next step — Start [GL-022](docs/tasks.md#gl-022) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -35,7 +35,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-018](docs/tasks.md#gl-018) | DONE |
 | [GL-019](docs/tasks.md#gl-019) | DONE |
 | [GL-020](docs/tasks.md#gl-020) | DONE |
-| [GL-021](docs/tasks.md#gl-021) | TODO |
+| [GL-021](docs/tasks.md#gl-021) | DONE |
 | [GL-022](docs/tasks.md#gl-022) | TODO |
 | [GL-023](docs/tasks.md#gl-023) | TODO |
 | [GL-024](docs/tasks.md#gl-024) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-021 / codex/gl-021
+- Completed — Added a worktree-scoped Recovery panel with journal inspection, fresh confirmation for interrupted restores, external-change detection, and explicit cleanup. Cleanup keeps the 20 newest finished records and removes older eligible records after 30 days. Local fast-forward pull has a protected undo snapshot, and fetch and remote publication remain outside local recovery. See the [recovery workflow and action coverage](docs/recovery.md).
+- Verified — Linux Release build, 38 Core checks, 31 Qt Quick checks, application and repository smoke, and an AppImage smoke at 23,304,696 download bytes and 61,579,002 extracted bytes. Real Git fixtures cover stale approval, resume after a partial restore, worktree-isolated cleanup, and local pull undo. The focused recovery fixtures also passed on Ubuntu 24.04 with Git 2.43.0. All 10,000-file refresh scenarios remained under 100 ms execution time.
+- Next step — Start GL-022. Use the existing write queue and recovery workflow when adding protected stash and repository actions.
+
+## Previous GL-020 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-020 / codex/gl-020
 - Completed — Added a sidebar drag-to-rebase preview, standard replay, and an interactive planner for reorder, reword, squash, and fixup. GitLane verifies both refs before rewriting. The conflict editor can continue or abort a supported rebase. Protected undo records include the native rebase state. See the [rebase workflow and limits](docs/rebase.md).

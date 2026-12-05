@@ -13,7 +13,8 @@ Rectangle {
     property var historyController
     property bool showingConflicts: false
     property bool showingRebase: false
-    onActiveRepositoryChanged: { showingConflicts = false; showingRebase = false }
+    property bool showingRecovery: false
+    onActiveRepositoryChanged: { showingConflicts = false; showingRebase = false; showingRecovery = false }
     property var remoteInfo: ({})
     property bool remotePanelOpen: false
     property var getRemoteLease
@@ -315,6 +316,7 @@ Rectangle {
                     && !!shell.historyController.historyHead.branch
                 onRebaseRequested: if (shell.historyController) {
                     shell.showingConflicts = false
+                    shell.showingRecovery = false
                     shell.showingRebase = true
                     shell.historyController.previewRebase(upstream)
                 }
@@ -339,15 +341,15 @@ Rectangle {
                 ShellButton {
                     theme: theme
                     label: qsTr("History")
-                    selected: !shell.showingRebase && !shell.showingChanges && !shell.showingConflicts
-                    onTriggered: { shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = false }
+                    selected: !shell.showingRecovery && !shell.showingRebase && !shell.showingChanges && !shell.showingConflicts
+                    onTriggered: { shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = false }
                 }
                 ShellButton {
                     theme: theme
                     objectName: "showWorkingChanges"
                     label: qsTr("Changes")
-                    selected: !shell.showingRebase && shell.showingChanges && !shell.showingConflicts
-                    onTriggered: { shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = true }
+                    selected: !shell.showingRecovery && !shell.showingRebase && shell.showingChanges && !shell.showingConflicts
+                    onTriggered: { shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = true }
                 }
                 ShellButton {
                     theme: theme
@@ -356,7 +358,15 @@ Rectangle {
                         || !!shell.historyController.conflictOperation || shell.showingConflicts)
                     label: qsTr("Conflicts (%1)").arg(shell.historyController ? shell.historyController.conflictPaths.length : 0)
                     selected: shell.showingConflicts
-                    onTriggered: { shell.showingRebase = false; shell.showingConflicts = true }
+                    onTriggered: { shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = true }
+                }
+                ShellButton {
+                    theme: theme
+                    objectName: "showRecovery"
+                    visible: !!shell.historyController
+                    label: qsTr("Recovery")
+                    selected: shell.showingRecovery
+                    onTriggered: { shell.showingConflicts = false; shell.showingRebase = false; shell.showingRecovery = true }
                 }
             }
 
@@ -365,7 +375,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.topMargin: 44
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
-                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges && !shell.showingConflicts && !shell.showingRebase
+                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges && !shell.showingConflicts && !shell.showingRebase && !shell.showingRecovery
                 theme: theme
                 staged: shell.stagedFiles
                 unstaged: shell.unstagedFiles
@@ -397,6 +407,17 @@ Rectangle {
                 onDiscardUndoRequested: shell.discardUndoRequested()
             }
 
+            RecoveryPanel {
+                objectName: "recoveryPanel"
+                anchors.fill: parent
+                anchors.topMargin: 44
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.showingRecovery && shell.repositoryPath !== ""
+                theme: theme
+                controller: shell.historyController
+                onClosed: shell.showingRecovery = false
+            }
+
             RebasePlanner {
                 objectName: "rebasePlanner"
                 anchors.fill: parent
@@ -424,7 +445,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
                 anchors.topMargin: 44
-                visible: !shell.showingRebase && !shell.showingConflicts && !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
+                visible: !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
                     && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
                 historyController: shell.historyController
@@ -458,7 +479,7 @@ Rectangle {
 
             Column {
                 anchors.centerIn: parent
-                visible: !shell.showingRebase && !shell.showingConflicts && !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
+                visible: !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
                 anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
                 width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap

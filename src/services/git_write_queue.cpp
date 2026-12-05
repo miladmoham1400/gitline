@@ -79,7 +79,7 @@ WritePreview WriteOperation::preview() const
     unsigned scopes = 0;
     for (const auto &step : forward.steps)
         scopes |= step.scopes;
-    return {summary, scopes, forward.requiresRecovery, false, forward.recovery.paths, forward.recovery.refs};
+    return {summary, scopes, forward.requiresRecovery || !forward.pullTrackingRef.isEmpty(), false, forward.recovery.paths, forward.recovery.refs};
 }
 
 WritePlan WriteOperation::run() const
@@ -274,10 +274,12 @@ private:
                 continue;
             }
             if (!matchesHead(job.target, job.plan.expectedHead)) {
+                recovery.markUnused(job.journal);
                 deliver(job.target, {job.id, WriteState::StaleHead, 0, -1, 0, job.journal});
                 continue;
             }
             if (!matchesPatch(job.target, job.executable, job.plan.patchGuard)) {
+                recovery.markUnused(job.journal);
                 deliver(job.target, {job.id, WriteState::StalePatch, 0, -1, 0, job.journal});
                 continue;
             }
@@ -290,12 +292,14 @@ private:
                     || verified.recovery.paths != job.plan.recovery.paths
                     || verified.recovery.refs != job.plan.recovery.refs
                     || !matchesHead(job.target, job.plan.expectedHead)) {
+                    recovery.markUnused(job.journal);
                     deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});
                     continue;
                 }
             }
             if (job.plan.conflict) {
                 if (!prepareConflictWrite(job.target, lane.current.plan)) {
+                    recovery.markUnused(job.journal);
                     deliver(job.target, {job.id, WriteState::StalePatch});
                     continue;
                 }
@@ -331,11 +335,12 @@ private:
                 progress(lane, 100 * lane.completed / lane.current.plan.steps.size());
                 if (!lane.cancelling && lane.completed < lane.current.plan.steps.size()) {
                     const auto &job = lane.current;
-                    if (job.plan.remoteName.isEmpty() || matchesHead(job.target, job.plan.expectedHead)) {
+                    if ((job.plan.remoteName.isEmpty() || matchesHead(job.target, job.plan.expectedHead))
+                        && (job.plan.pullTrackingRef.isEmpty() || protectLocalPull(lane))) {
                         startStep(lane);
                         return;
                     }
-                    // Fetch completed, but an external checkout moved HEAD.
+                    // Fetch completed, but the local update could not be protected.
                     outcome = GitCli::Outcome::Failed;
                 }
             }
@@ -357,6 +362,33 @@ private:
         state(lane.current.id, WriteState::Running);
         progress(lane, 0);
         startStep(lane);
+    }
+
+    static bool protectLocalPull(Lane &lane)
+    {
+        auto &job = lane.current;
+        GitRecovery recovery(job.target);
+        const auto lockPath = recovery.lockPath();
+        if (lockPath.isEmpty())
+            return false;
+        auto lock = std::make_unique<QLockFile>(lockPath);
+        lock->setStaleLockTime(0);
+        if (!lock->tryLock() || !prepareFastForward(job.target, job.plan))
+            return false;
+        const auto journal = recovery.prepare(job.plan.summary, job.plan.steps[1].scopes, job.plan.recovery);
+        if (journal.isEmpty())
+            return false;
+
+        auto verified = job.plan;
+        if (!matchesHead(job.target, job.plan.expectedHead) || !prepareFastForward(job.target, verified)
+            || verified.steps[1].arguments != job.plan.steps[1].arguments
+            || verified.recovery.paths != job.plan.recovery.paths) {
+            recovery.markUnused(journal);
+            return false;
+        }
+        lane.recoveryLock = std::move(lock);
+        job.journal = journal;
+        return true;
     }
 
     void progress(Lane &lane, int value)
@@ -422,11 +454,16 @@ quint64 GitWriteQueue::undo(const WriteTarget &target, const QString &id, const 
     return request;
 }
 
-void GitWriteQueue::inspect(const WriteTarget &target, const QString &id)
+void GitWriteQueue::inspect(const WriteTarget &target, const QString &id, quint64 review)
 {
-    QMetaObject::invokeMethod(worker_, [this, target, id] {
+    QMetaObject::invokeMethod(worker_, [this, target, id, review] {
         const auto preview = GitRecovery(target).inspect(id);
-        QMetaObject::invokeMethod(this, [this, preview] { emit recoveryInspected(preview); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, target, preview, review] {
+            if (review)
+                emit recoveryReviewed(target, preview, review);
+            else
+                emit recoveryInspected(preview);
+        }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 
@@ -435,6 +472,30 @@ void GitWriteQueue::listRecovery(const WriteTarget &target)
     QMetaObject::invokeMethod(worker_, [this, target] {
         const auto ids = target.commonDirectory.isEmpty() ? QStringList{} : GitRecovery(target).entries();
         QMetaObject::invokeMethod(this, [this, target, ids] { emit recoveryListed(target, ids); }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void GitWriteQueue::catalogRecovery(const WriteTarget &target, quint64 review)
+{
+    QMetaObject::invokeMethod(worker_, [this, target, review] {
+        const auto entries = GitRecovery(target).catalog();
+        QMetaObject::invokeMethod(this, [this, target, entries, review] {
+            emit recoveryCatalog(target, entries, review);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void GitWriteQueue::pruneRecovery(const WriteTarget &target, quint64 review)
+{
+    QMetaObject::invokeMethod(worker_, [this, target, review] {
+        GitRecovery recovery(target);
+        const auto lockPath = recovery.lockPath();
+        QLockFile lock(lockPath);
+        lock.setStaleLockTime(0);
+        const auto removed = !lockPath.isEmpty() && lock.tryLock() ? recovery.prune(QDateTime::currentDateTimeUtc()) : -1;
+        QMetaObject::invokeMethod(this, [this, target, removed, review] {
+            emit recoveryPruned(target, removed, review);
+        }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
 

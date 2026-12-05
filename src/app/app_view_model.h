@@ -64,6 +64,10 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
     Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
     Q_PROPERTY(QVariantMap historyHead READ historyHead NOTIFY startupChanged)
+    Q_PROPERTY(QVariantList recoveryRows READ recoveryRows NOTIFY recoveryChanged)
+    Q_PROPERTY(QVariantMap recoveryReview READ recoveryReview NOTIFY recoveryChanged)
+    Q_PROPERTY(QString recoveryFeedback READ recoveryFeedback NOTIFY recoveryChanged)
+    Q_PROPERTY(bool recoveryBusy READ recoveryBusy NOTIFY recoveryChanged)
     Q_PROPERTY(QStringList conflictPaths READ conflictPaths NOTIFY workingStatusChanged)
     Q_PROPERTY(QVariantMap conflictDetails READ conflictDetails NOTIFY conflictChanged)
     Q_PROPERTY(bool conflictPending READ conflictPending NOTIFY conflictChanged)
@@ -92,6 +96,14 @@ public:
     Q_INVOKABLE void openChangedFile(int row);
     Q_INVOKABLE void runHistory(const QString &action, const QString &commit, const QString &source,
                                 const QString &expectedCommit, const QString &expectedBranch, int repositoryId);
+    Q_INVOKABLE void refreshRecovery();
+    Q_INVOKABLE void reviewRecovery(const QString &journal);
+    Q_INVOKABLE void restoreReviewedRecovery(const QString &journal);
+    Q_INVOKABLE void pruneRecovery();
+    QVariantList recoveryRows() const;
+    QVariantMap recoveryReview() const;
+    QString recoveryFeedback() const;
+    bool recoveryBusy() const;
     Q_INVOKABLE void undoHistory();
     Q_INVOKABLE void previewRebase(const QString &upstream);
     Q_INVOKABLE void runRebase(bool interactive, const QVariantList &items);
@@ -194,6 +206,7 @@ signals:
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
     void conflictChanged();
+    void recoveryChanged();
     void rebaseChanged();
     void remoteChanged();
     void patchChanged();
@@ -240,6 +253,7 @@ private:
     int nextId_ = 1;
     QString graphGitExecutable_;
     QString writeGitExecutable_;
+    quint64 nextRecoveryRequest_ = 1;
     quint64 remoteJob_ = 0;
     int remoteProgress_ = -1;
     QString remoteFeedback_;

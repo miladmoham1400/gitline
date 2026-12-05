@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QDateTime>
 #include <QJsonObject>
+#include <QVector>
 #include <QStringList>
 
 namespace gitlane {
@@ -18,6 +20,10 @@ struct RecoveryPreview
     QByteArray observedState;
     QStringList paths;
     QStringList refs;
+    QString utc;
+    unsigned scopes = 0;
+    QString state;
+    QStringList differences;
 };
 
 class GitRecovery
@@ -29,6 +35,9 @@ public:
     bool seal(const QString &id) const;
     RecoveryPreview inspect(const QString &id) const;
     QStringList entries() const;
+    QVector<RecoveryPreview> catalog() const;
+    int prune(const QDateTime &now) const;
+    bool markUnused(const QString &id) const;
     bool restore(const QString &id, const QByteArray &observedState, unsigned &affected) const;
     QString lockPath() const;
     QString worktreePath(const QString &relative) const;
@@ -36,7 +45,7 @@ public:
 private:
     QJsonObject load(const QString &id) const;
     bool save(const QString &id, const QJsonObject &record) const;
-    QJsonObject capture(unsigned scopes, const QStringList &paths, const QStringList &refs, bool branchConfig = false, bool historyState = false, bool rebaseState = false) const;
+    QJsonObject capture(unsigned scopes, const QStringList &paths, const QStringList &refs, bool branchConfig = false, bool historyState = false, bool rebaseState = false, const QByteArray &ownLock = {}) const;
 
     const WriteTarget &target_;
 };

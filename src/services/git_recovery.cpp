@@ -17,6 +17,8 @@
 #include <QSet>
 #include <QUuid>
 
+#include <algorithm>
+
 namespace gitlane {
 namespace {
 
@@ -130,6 +132,38 @@ QJsonObject rebaseSnapshot(const QString &path, qint64 &budget)
         }
     }
     return {{"present", info.isDir()}, {"files", contents}};
+}
+
+bool intermediateValue(const QJsonObject &before, const QJsonObject &current, const QJsonObject &expected)
+{
+    for (auto it = current.begin(); it != current.end(); ++it)
+        if (it.value() != before.value(it.key()) && it.value() != expected.value(it.key()))
+            return false;
+    return true;
+}
+
+bool compatibleRebase(const QJsonObject &before, const QJsonObject &current, const QJsonObject &expected)
+{
+    const auto oldFiles = before.value("files").toObject();
+    const auto seenFiles = current.value("files").toObject();
+    const auto expectedFiles = expected.value("files").toObject();
+    if (!intermediateValue(oldFiles, seenFiles, expectedFiles))
+        return false;
+    for (auto it = oldFiles.begin(); it != oldFiles.end(); ++it)
+        if (!seenFiles.contains(it.key()) && expectedFiles.contains(it.key()))
+            return false;
+    return true;
+}
+
+bool blockedByLock(const QString &path, const QByteArray &ownLock = {})
+{
+    const QFileInfo info(path);
+    if (info.isSymLink())
+        return true;
+    if (!info.exists())
+        return false;
+    QFile file(path);
+    return ownLock.isEmpty() || !file.open(QIODevice::ReadOnly) || file.read(ownLock.size() + 1) != ownLock;
 }
 
 bool restoreRebase(const QString &path, const QJsonObject &before, const QJsonObject &current, const QJsonObject &expected)
@@ -294,13 +328,13 @@ QString GitRecovery::worktreePath(const QString &relative) const
 }
 
 QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, const QStringList &refs,
-                                 bool branchConfig, bool historyState, bool rebaseState) const
+                                 bool branchConfig, bool historyState, bool rebaseState, const QByteArray &ownLock) const
 {
     core::detail::Libgit2Session lib;
     const auto repo = openRepository(target_);
     if (!repo || !lib.initialized)
         return {};
-    if (QFileInfo::exists(QDir(target_.gitDirectory).filePath("HEAD.lock")))
+    if (blockedByLock(QDir(target_.gitDirectory).filePath("HEAD.lock"), ownLock))
         return {};
     qint64 budget = RecoverySnapshotLimit;
     QJsonObject files;
@@ -311,7 +345,7 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
     if (scopes & Index) {
         QDir directory(target_.gitDirectory);
         if (!directory.entryList({"sharedindex.*"}, QDir::Files | QDir::Hidden).isEmpty()
-            || QFileInfo::exists(directory.filePath("index.lock")))
+            || blockedByLock(directory.filePath("index.lock"), ownLock))
             return {};
         const auto value = fileState(directory.filePath("index"), budget);
         if (value.isEmpty())
@@ -320,7 +354,7 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
     }
     if (branchConfig) {
         const auto config = QDir(target_.commonDirectory).filePath("config");
-        if (QFileInfo::exists(config + ".lock"))
+        if (blockedByLock(config + ".lock", ownLock))
             return {};
         const auto value = fileState(config, budget);
         if (!value.value("present").toBool())
@@ -331,7 +365,7 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
         for (const auto &name : historyFiles) {
             const auto path = historyPath(target_, name);
             const auto value = fileState(path, budget);
-            if (value.isEmpty() || QFileInfo::exists(path + ".lock"))
+            if (value.isEmpty() || blockedByLock(path + ".lock", ownLock))
                 return {};
             files.insert(name, value);
         }
@@ -471,16 +505,140 @@ bool GitRecovery::save(const QString &id, const QJsonObject &record) const
 QStringList GitRecovery::entries() const
 {
     QStringList ids;
+    for (const auto &record : catalog())
+        ids << record.id;
+    return ids;
+}
+
+namespace {
+
+RecoveryPreview describeJournal(const QString &id, const QJsonObject &record, bool details = true)
+{
+    return {id, record.value("summary").toString(), record.value("phase").toString(), {},
+            details ? strings(record.value("paths")) : QStringList{}, details ? strings(record.value("refs")) : QStringList{},
+            record.value("utc").toString(), unsigned(record.value("scopes").toInt()), {}, {}};
+}
+
+bool ownedBackupName(const QString &id, const QString &name)
+{
+    static const QRegularExpression number(QStringLiteral("^[0-9]+$"));
+    const auto prefix = "refs/gitlane/backup/" + id + '/';
+    return name.startsWith(prefix) && number.match(name.mid(prefix.size())).hasMatch();
+}
+
+bool intactBackups(git_repository *repo, const QString &id, const QJsonObject &backups)
+{
+    for (auto it = backups.begin(); it != backups.end(); ++it)
+        if (!ownedBackupName(id, it.key()) || refValue(repo, it.key()) != it.value().toString())
+            return false;
+    return true;
+}
+
+QStringList differingItems(const QJsonObject &left, const QJsonObject &right)
+{
+    auto files = left.value("files").toObject();
+    const auto baseline = right.value("files").toObject();
+    QStringList result;
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it)
+        if (it.value() != baseline.value(it.key()))
+            result << (it.key().startsWith("worktree:") ? it.key().mid(9) : it.key());
+    const auto refs = left.value("refs").toObject();
+    const auto earlierRefs = right.value("refs").toObject();
+    for (auto it = refs.constBegin(); it != refs.constEnd(); ++it)
+        if (it.value() != earlierRefs.value(it.key()))
+            result << it.key();
+    if (left.value("headCommit") != right.value("headCommit") && !result.contains("HEAD"))
+        result << QStringLiteral("HEAD");
+    return result;
+}
+
+} // namespace
+
+QVector<RecoveryPreview> GitRecovery::catalog() const
+{
+    QVector<RecoveryPreview> records;
     const auto directory = journalDirectory(target_);
     if (directory.isEmpty())
-        return ids;
-    const auto files = QDir(directory).entryList({"*.json"}, QDir::Files, QDir::Time);
-    for (const auto &file : files) {
-        const auto id = file.chopped(5);
-        if (!load(id).isEmpty())
-            ids << id;
+        return records;
+    for (const auto &name : QDir(directory).entryList({"*.json"}, QDir::Files, QDir::Time)) {
+        const auto id = name.chopped(5);
+        const auto record = load(id);
+        if (!record.isEmpty())
+            records.append(describeJournal(id, record, false));
     }
-    return ids;
+    return records;
+}
+
+bool GitRecovery::markUnused(const QString &id) const
+{
+    auto record = load(id);
+    if (record.value("phase") != "prepared")
+        return false;
+    record.insert("phase", "unused");
+    return save(id, record);
+}
+
+int GitRecovery::prune(const QDateTime &now) const
+{
+    auto records = catalog();
+    std::stable_sort(records.begin(), records.end(), [](const RecoveryPreview &a, const RecoveryPreview &b) {
+        return a.utc > b.utc;
+    });
+    core::detail::Libgit2Session lib;
+    const auto repo = openRepository(target_);
+    if (!lib.initialized || !repo)
+        return -1;
+
+    int terminal = 0;
+    int removed = 0;
+    bool failed = false;
+    for (const auto &item : records) {
+        const bool finished = item.phase == "completed" || item.phase == "undone"
+            || item.phase == "unused" || item.phase == "preparing";
+        if (!finished && item.phase != "pruning")
+            continue;
+        if (finished) {
+            const auto time = QDateTime::fromString(item.utc, Qt::ISODateWithMs);
+            if (++terminal <= 20 || !time.isValid() || time >= now.addDays(-30))
+                continue;
+        }
+
+        auto record = load(item.id);
+        if (record.isEmpty() || record.value("phase").toString() != item.phase) {
+            failed = true;
+            continue;
+        }
+        const auto backups = record.value("backups").toObject();
+        QJsonObject current;
+        QJsonObject absent;
+        bool valid = true;
+        for (auto it = backups.begin(); it != backups.end(); ++it) {
+            if (!ownedBackupName(item.id, it.key())) {
+                valid = false;
+                break;
+            }
+            const auto actual = refValue(repo.get(), it.key());
+            const bool mayBeAbsent = item.phase == "pruning" || item.phase == "preparing";
+            if (actual.isNull() || (actual != it.value().toString() && !(actual.isEmpty() && mayBeAbsent))) {
+                valid = false;
+                break;
+            }
+            current.insert(it.key(), actual);
+            absent.insert(it.key(), QStringLiteral(""));
+        }
+        if (!valid) {
+            failed = true;
+            continue;
+        }
+        record.insert("phase", "pruning");
+        if (!save(item.id, record) || !updateRefs(repo.get(), current, absent)
+            || !QFile::remove(QDir(journalDirectory(target_)).filePath(item.id + ".json"))) {
+            failed = true;
+            continue;
+        }
+        ++removed;
+    }
+    return failed ? -1 : removed;
 }
 
 RecoveryPreview GitRecovery::inspect(const QString &id) const
@@ -488,11 +646,57 @@ RecoveryPreview GitRecovery::inspect(const QString &id) const
     const auto record = load(id);
     if (record.isEmpty())
         return {};
-    RecoveryPreview result{id, record.value("summary").toString(), record.value("phase").toString(), {},
-                           strings(record.value("paths")), strings(record.value("refs"))};
-    if (result.phase == "prepared")
-        result.observedState = fingerprint(capture(record.value("scopes").toInt(), result.paths, result.refs,
-                                                     record.value("branchConfig").toBool(), record.value("historyState").toBool(), record.value("rebaseState").toBool()));
+    auto result = describeJournal(id, record);
+    result.state = "inactive";
+    if (result.phase != "prepared" && result.phase != "completed" && result.phase != "restoring")
+        return result;
+    const auto ownLock = result.phase == "restoring" ? QByteArray("GitLane recovery ") + id.toLatin1() + '\n' : QByteArray{};
+    const auto current = capture(result.scopes, result.paths, result.refs,
+        record.value("branchConfig").toBool(), record.value("historyState").toBool(), record.value("rebaseState").toBool(), ownLock);
+    core::detail::Libgit2Session lib;
+    const auto repo = openRepository(target_);
+    if (current.isEmpty() || !repo || !intactBackups(repo.get(), id, record.value("backups").toObject())) {
+        result.state = "unavailable";
+        return result;
+    }
+    const auto baseline = record.value(result.phase == "prepared" ? "before" : "after").toObject();
+    result.differences = differingItems(current, baseline);
+    if (result.phase == "completed" && current != baseline) {
+        result.state = "changed";
+        return result;
+    }
+    const auto before = record.value("before").toObject();
+    const auto originalFiles = before.value("files").toObject();
+    const auto expectedFiles = baseline.value("files").toObject();
+    const auto currentFiles = current.value("files").toObject();
+    const auto originalRefs = before.value("refs").toObject();
+    const auto expectedRefs = baseline.value("refs").toObject();
+    const auto currentRefs = current.value("refs").toObject();
+    if (result.phase == "restoring") {
+        for (auto it = currentFiles.constBegin(); it != currentFiles.constEnd(); ++it) {
+            const bool compatible = it.key() == rebaseDirectory
+                ? compatibleRebase(originalFiles.value(it.key()).toObject(), it.value().toObject(),
+                                   expectedFiles.value(it.key()).toObject())
+                : it.value() == originalFiles.value(it.key()) || it.value() == expectedFiles.value(it.key());
+            if (!compatible) {
+                result.state = "changed";
+                return result;
+            }
+        }
+        if (!intermediateValue(originalRefs, currentRefs, expectedRefs)) {
+            result.state = "changed";
+            return result;
+        }
+    }
+    const auto activeHead = currentFiles.value("HEAD").toObject();
+    for (auto it = originalRefs.constBegin(); it != originalRefs.constEnd(); ++it)
+        if (it.value() != currentRefs.value(it.key()) && checkedOutElsewhere(repo.get(), it.key(), activeHead)) {
+            result.differences << it.key();
+            result.state = "changed";
+            return result;
+        }
+    result.state = "ready";
+    result.observedState = fingerprint(current);
     return result;
 }
 
@@ -501,6 +705,8 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     auto record = load(id);
     const auto phase = record.value("phase").toString();
     if (phase != "completed" && phase != "prepared" && phase != "restoring")
+        return false;
+    if ((phase == "prepared" || phase == "restoring") && observedState.isEmpty())
         return false;
     const unsigned scopes = record.value("scopes").toInt();
     if (!scopes || (scopes & ~All))
@@ -530,9 +736,9 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     const auto current = capture(scopes, paths, refs, record.value("branchConfig").toBool(), record.value("historyState").toBool(), record.value("rebaseState").toBool());
     if (current.isEmpty() || before.isEmpty())
         return false;
+    if (!observedState.isEmpty() && observedState != fingerprint(current))
+        return false;
     if (phase == "prepared") {
-        if (observedState.isEmpty() || observedState != fingerprint(current))
-            return false;
         expected = current;
     } else if (phase == "completed" && current != expected) {
         return false;
@@ -575,11 +781,8 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     for (auto it = oldRefs.begin(); it != oldRefs.end(); ++it)
         if (it.value() != newRefs.value(it.key()) && checkedOutElsewhere(repo.get(), it.key(), activeHead))
             return false;
-    const auto backups = record.value("backups").toObject();
-    for (auto it = backups.begin(); it != backups.end(); ++it)
-        if (!it.key().startsWith("refs/gitlane/backup/" + id + '/')
-            || refValue(repo.get(), it.key()) != it.value().toString())
-            return false;
+    if (!intactBackups(repo.get(), id, record.value("backups").toObject()))
+        return false;
 
     record.insert("after", expected);
     record.insert("phase", "restoring");

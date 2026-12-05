@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QJsonDocument>
 #include <QLockFile>
 #include <cstdlib>
 #include <QStandardPaths>
@@ -504,6 +505,21 @@ private slots:
         QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
         QTRY_VERIFY(view.conflictOperation().isEmpty());
         QVERIFY(fixtureGit(root, {"rev-parse", "HEAD^2"}, &staged));
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 7);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.conflictOperation(), QString("merge"));
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &staged));
+        QCOMPARE(staged, before);
+        QVERIFY(fixtureGit(root, {"show", ":manual.txt"}, &staged));
+        QCOMPARE(staged, QByteArray("manual result"));
+        QTRY_VERIFY(view.changesWritable());
+        view.finishConflictOperation(false);
+        QTRY_COMPARE(writes.size(), 8);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+
 
         QVERIFY(fixtureGit(root, {"reset", "--hard", QString::fromLatin1(before)}));
         merge.start(git, {"-c", "merge.renames=true", "merge", "--no-edit", "topic"});
@@ -514,7 +530,7 @@ private slots:
         QTRY_COMPARE(view.conflictOperation(), QString("merge"));
         QTRY_VERIFY(view.changesWritable());
         view.finishConflictOperation(true);
-        QTRY_COMPARE(writes.size(), 7);
+        QTRY_COMPARE(writes.size(), 9);
         const auto aborted = writes.last().first().value<WriteResult>();
         QCOMPARE(aborted.state, WriteState::Succeeded);
         QTRY_VERIFY(view.conflictOperation().isEmpty());
@@ -524,7 +540,7 @@ private slots:
         QCOMPARE(staged, before);
         QTRY_VERIFY(view.changesWritable());
         view.undoHistory();
-        QTRY_COMPARE(writes.size(), 8);
+        QTRY_COMPARE(writes.size(), 10);
         QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
         QTRY_COMPARE(view.conflictOperation(), QString("merge"));
         QVERIFY(fixtureGit(root, {"ls-files", "-u"}, &staged));
@@ -599,6 +615,17 @@ private slots:
         QCOMPARE(result, abort ? before : QByteArray("resolved"));
         QVERIFY(fixtureGit(root, {"status", "--porcelain"}, &result));
         QVERIFY(result.isEmpty());
+
+        const auto count = writes.count();
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), count + 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.conflictOperation(), operation);
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &result));
+        QCOMPARE(result, before);
+        QVERIFY(fixtureGit(root, {"ls-files", "-u"}, &result));
+        QCOMPARE(result.isEmpty(), !abort);
     }
 
     void protectedHistoryOperations()
@@ -1117,6 +1144,230 @@ private slots:
         QCOMPARE(file.readAll(), QByteArray("before"));
     }
 
+    void reviewsInterruptedRecoveryAcrossRestarts()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        const auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(root.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(put("local.txt", "before"));
+        QProcess child;
+        child.start(QCoreApplication::applicationFilePath(), {"--fixture-recovery-crash", dir});
+        QVERIFY(child.waitForFinished(10000));
+        QCOMPARE(child.exitCode(), 37);
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({dir}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        view.refreshRecovery();
+        QTRY_COMPARE(view.recoveryRows().size(), 1);
+        const auto id = view.recoveryRows().first().toMap().value("id").toString();
+        QCOMPARE(view.recoveryRows().first().toMap().value("phase").toString(), QString("prepared"));
+        view.restoreReviewedRecovery(id);
+        QCOMPARE(writes.count(), 0);
+
+        view.reviewRecovery(id);
+        QTRY_COMPARE(view.recoveryReview().value("state").toString(), QString("ready"));
+        QVERIFY(view.recoveryReview().value("differences").toStringList().contains("local.txt"));
+        QVERIFY(put("local.txt", "after review"));
+        view.restoreReviewedRecovery(id);
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::RecoveryConflict);
+        QFile file(root.filePath("local.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("after review"));
+        file.close();
+        QTRY_VERIFY(!view.recoveryBusy());
+        view.reviewRecovery(id);
+        QTRY_COMPARE(view.recoveryReview().value("state").toString(), QString("ready"));
+        view.restoreReviewedRecovery(id);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.recoveryRows().first().toMap().value("phase").toString(), QString("undone"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("before"));
+    }
+
+    void resumesPartialRestoreAndDetectsExternalChanges()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        const auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(root.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(put("one", "before one"));
+        QVERIFY(put("two", "before two"));
+        QVERIFY(fixtureGit(dir, {"add", "."}));
+        QVERIFY(fixtureGit(dir, {"commit", "-m", "Base"}));
+        const auto git = root.filePath(".git");
+        const auto target = WriteTarget::fromPaths(dir, git, git);
+        GitRecovery recovery(target);
+        QVERIFY(!recovery.lockPath().isEmpty());
+        const auto id = recovery.prepare("Two files", Worktree, {{"one", "two"}, {}});
+        QVERIFY(!id.isEmpty());
+        QVERIFY(put("one", "after one"));
+        QVERIFY(put("two", "after two"));
+        QVERIFY(recovery.seal(id));
+        QCOMPARE(recovery.inspect(id).state, QString("ready"));
+        QVERIFY(put("one", "external"));
+        const auto changed = recovery.inspect(id);
+        QCOMPARE(changed.state, QString("changed"));
+        QCOMPARE(changed.differences, QStringList{"one"});
+        QVERIFY(changed.observedState.isEmpty());
+
+        const auto journal = ".git/gitlane/recovery/" + id + ".json";
+        QFile file(root.filePath(journal));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        auto record = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        record.insert("phase", "restoring");
+        QVERIFY(put(journal, QJsonDocument(record).toJson()));
+        QCOMPARE(recovery.inspect(id).state, QString("changed"));
+        QVERIFY(put("one", "before one"));
+        QVERIFY(put(".git/HEAD.lock", "foreign lock"));
+        QCOMPARE(recovery.inspect(id).state, QString("unavailable"));
+        QVERIFY(put(".git/HEAD.lock", "GitLane recovery " + id.toLatin1() + '\n'));
+        const auto resumed = recovery.inspect(id);
+        QCOMPARE(resumed.state, QString("ready"));
+        GitWriteQueue queue;
+        QSignalSpy finished(&queue, &GitWriteQueue::finished);
+        queue.undo(target, id, resumed.observedState);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(recovery.inspect(id).phase, QString("undone"));
+        QVERIFY(!QFileInfo::exists(root.filePath(".git/HEAD.lock")));
+        QByteArray status;
+        QVERIFY(fixtureGit(dir, {"status", "--porcelain"}, &status));
+        QVERIFY(status.isEmpty());
+    }
+
+    void prunesOnlyExpiredRecoveryOwnedByTheWorktree()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"commit", "--allow-empty", "-m", "Base"}));
+        const auto linked = root.filePath("linked");
+        QVERIFY(fixtureGit(dir, {"worktree", "add", "-b", "linked", linked}));
+        const auto git = root.filePath(".git");
+        const auto target = WriteTarget::fromPaths(dir, git, git);
+        const auto linkedTarget = WriteTarget::fromPaths(linked, root.filePath(".git/worktrees/linked"), git);
+        GitRecovery recovery(target);
+        GitRecovery other(linkedTarget);
+        QVERIFY(!recovery.lockPath().isEmpty());
+        const auto now = QDateTime::currentDateTimeUtc();
+        QString expired, pinned, resumedPrune;
+        const auto revise = [&](const QString &id, int days, const QString &phase = {}) {
+            QFile record(root.filePath(".git/gitlane/recovery/" + id + ".json"));
+            if (!record.open(QIODevice::ReadOnly))
+                return false;
+            auto data = QJsonDocument::fromJson(record.readAll()).object();
+            record.close();
+            data["utc"] = now.addDays(-days).toString(Qt::ISODateWithMs);
+            if (!phase.isEmpty())
+                data["phase"] = phase;
+            const auto payload = QJsonDocument(data).toJson();
+            return record.open(QIODevice::WriteOnly | QIODevice::Truncate) && record.write(payload) == payload.size();
+        };
+        for (int i = 0; i < 21; ++i) {
+            const auto id = recovery.prepare("Completed fixture", Head, {});
+            QVERIFY(!id.isEmpty());
+            QVERIFY(recovery.seal(id));
+            QVERIFY(revise(id, 50 - i));
+            if (i == 0) expired = id;
+            if (i == 1) pinned = id;
+        }
+        const auto interrupted = recovery.prepare("Interrupted fixture", Head, {});
+        const auto otherId = other.prepare("Linked fixture", Head, {});
+        resumedPrune = recovery.prepare("Resumed cleanup", Head, {});
+        QVERIFY(!interrupted.isEmpty() && !otherId.isEmpty() && !resumedPrune.isEmpty());
+        QVERIFY(revise(interrupted, 100));
+        QVERIFY(other.seal(otherId));
+        QVERIFY(revise(otherId, 120));
+        QVERIFY(revise(resumedPrune, 0, "pruning"));
+        QVERIFY(fixtureGit(dir, {"update-ref", "-d", "refs/gitlane/backup/" + resumedPrune + "/0"}));
+
+        QCOMPARE(recovery.prune(now), 2);
+        QCOMPARE(recovery.prune(now), 0);
+        QVERIFY(!recovery.entries().contains(expired));
+        QVERIFY(!recovery.entries().contains(resumedPrune));
+        QVERIFY(recovery.entries().contains(pinned));
+        QVERIFY(recovery.entries().contains(interrupted));
+        QCOMPARE(other.entries(), QStringList{otherId});
+        QByteArray refs;
+        QVERIFY(fixtureGit(dir, {"for-each-ref", "--format=%(refname)", "refs/gitlane/backup"}, &refs));
+        QVERIFY(!refs.contains(expired.toLatin1()));
+        QVERIFY(!refs.contains(resumedPrune.toLatin1()));
+        QVERIFY(refs.contains(pinned.toLatin1()));
+        QVERIFY(refs.contains(interrupted.toLatin1()));
+        QVERIFY(refs.contains(otherId.toLatin1()));
+    }
+
+    void undoesPullLocallyAndKeepsFetchedRefs()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto seed = root.filePath("seed");
+        const auto checkout = root.filePath("checkout");
+        QVERIFY(QDir().mkpath(seed));
+        QVERIFY(fixtureGit(seed, {"init", "-b", "main"}));
+        const auto put = [&](const QByteArray &bytes) {
+            QFile file(QDir(seed).filePath("tracked.txt"));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(put("old bytes\n"));
+        QVERIFY(fixtureGit(seed, {"add", "."}));
+        QVERIFY(fixtureGit(seed, {"commit", "-m", "Old"}));
+        QVERIFY(fixtureGit(root.path(), {"clone", "--no-local", seed, checkout}));
+        QByteArray oldTip, oldTree, newTip, actual;
+        QVERIFY(fixtureGit(checkout, {"rev-parse", "HEAD"}, &oldTip));
+        QVERIFY(fixtureGit(checkout, {"rev-parse", "HEAD^{tree}"}, &oldTree));
+        QVERIFY(put("new bytes\n"));
+        QVERIFY(fixtureGit(seed, {"commit", "-am", "New"}));
+        QVERIFY(fixtureGit(seed, {"rev-parse", "HEAD"}, &newTip));
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({checkout}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        view.runRemote("pull", "origin", "main");
+        QTRY_COMPARE(writes.size(), 1);
+        const auto pull = writes.last().first().value<WriteResult>();
+        QCOMPARE(pull.state, WriteState::Succeeded);
+        QVERIFY(!pull.recoveryId.isEmpty());
+        QVERIFY(fixtureGit(checkout, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, newTip);
+        view.reviewRecovery(pull.recoveryId);
+        QTRY_COMPARE(view.recoveryReview().value("state").toString(), QString("ready"));
+        QTRY_VERIFY(!view.changesBusy());
+        view.restoreReviewedRecovery(pull.recoveryId);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(checkout, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, oldTip);
+        QVERIFY(fixtureGit(checkout, {"write-tree"}, &actual));
+        QCOMPARE(actual, oldTree);
+        QVERIFY(fixtureGit(checkout, {"rev-parse", "refs/remotes/origin/main"}, &actual));
+        QCOMPARE(actual, newTip);
+        QVERIFY(fixtureGit(seed, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, newTip);
+        QFile file(QDir(checkout).filePath("tracked.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("old bytes\n"));
+    }
+
     void stagesAndCommitsOnUnbornBranch()
     {
         using namespace gitlane;
@@ -1164,6 +1415,36 @@ private slots:
         QByteArray message;
         QVERIFY(fixtureGit(dir, {"log", "-1", "--format=%B"}, &message));
         QCOMPARE(message, QByteArray("First commit\n\nBody through stdin"));
+        const auto initial = writes.last().first().value<WriteResult>();
+        QByteArray original, tree, actual;
+        QVERIFY(fixtureGit(dir, {"rev-parse", "HEAD"}, &original));
+        QVERIFY(fixtureGit(dir, {"rev-parse", "HEAD^{tree}"}, &tree));
+
+        view.setAmending(true);
+        view.setCommitDraft("Amended fixture");
+        view.submitCommit();
+        QTRY_COMPARE(writes.count(), 5);
+        const auto amend = writes.last().first().value<WriteResult>();
+        QCOMPARE(amend.state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(dir, {"rev-parse", "HEAD"}, &actual));
+        QVERIFY(actual != original);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoWrite(view.activeRepository(), amend.recoveryId);
+        QTRY_COMPARE(writes.count(), 6);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(dir, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, original);
+        QVERIFY(fixtureGit(dir, {"write-tree"}, &actual));
+        QCOMPARE(actual, tree);
+        view.undoWrite(view.activeRepository(), initial.recoveryId);
+        QTRY_COMPARE(writes.count(), 7);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFileInfo::exists(root.filePath(".git/refs/heads/main")));
+        QVERIFY(fixtureGit(dir, {"write-tree"}, &actual));
+        QCOMPARE(actual, tree);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("retained"));
+
     }
 
     void stagesResolvedFileWithRecoverableConflictIndex()
@@ -1320,6 +1601,31 @@ private slots:
             QCOMPARE(finished.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
             QCOMPARE(get(), both);
         }
+
+        for (const auto action : {PatchAction::Stage, PatchAction::Unstage}) {
+            if (action == PatchAction::Unstage)
+                QVERIFY(fixtureGit(dir, {"--literal-pathspecs", "add", "--", path}));
+            for (const auto level : {PatchLevel::File, PatchLevel::Hunk, PatchLevel::Lines}) {
+                const auto before = action == PatchAction::Stage ? base : both;
+                const auto patch = readPatch(target, git, {path, action});
+                QCOMPARE(patch.state, PatchPreview::State::Text);
+                const auto expectedCount = finished.count() + 1;
+                queue.submit(target, git, patchPlan(patch, level, 0,
+                    level == PatchLevel::Lines ? select(patch.hunks.first()) : QVariantList{}));
+                QTRY_COMPARE(finished.count(), expectedCount);
+                const auto result = finished.last().first().value<WriteResult>();
+                QCOMPARE(result.state, WriteState::Succeeded);
+                QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+                QVERIFY(index != before);
+                queue.undo(target, result.recoveryId);
+                QTRY_COMPARE(finished.count(), expectedCount + 1);
+                QCOMPARE(finished.last().first().value<WriteResult>().state, WriteState::Succeeded);
+                QVERIFY(fixtureGit(dir, {"show", ":" + path}, &index));
+                QCOMPARE(index, before);
+                QCOMPARE(get(), both);
+            }
+        }
+        QVERIFY(fixtureGit(dir, {"--literal-pathspecs", "restore", "--staged", "--", path}));
 
         const auto stale = readPatch(target, git, {path, PatchAction::Discard});
         QVERIFY(put("External edit"));
