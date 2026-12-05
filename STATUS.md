@@ -3,11 +3,11 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-017](docs/tasks.md#gl-017)
-- Current owner — Milad
-- Working branch — codex/gl-017
-- Next step — Restore GitHub Actions access or provision a clean Windows x64 build and test environment. Build and verify both Windows packages, then complete the v0.1 release gate.
-- Recorded blocker — GitHub Actions reports unsuccessful account payments or a spending limit and did not start the Windows packaging job. No independent Windows x64 test environment was available.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — None
+- Next step — Start [GL-018](docs/tasks.md#gl-018) on a fresh branch from updated main.
+- Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
 
@@ -31,7 +31,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | DONE |
 | [GL-016](docs/tasks.md#gl-016) | DONE |
-| [GL-017](docs/tasks.md#gl-017) | BLOCKED |
+| [GL-017](docs/tasks.md#gl-017) | DONE |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
 | [GL-019](docs/tasks.md#gl-019) | TODO |
 | [GL-020](docs/tasks.md#gl-020) | TODO |
@@ -47,6 +47,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-030](docs/tasks.md#gl-030) | TODO |
 | [GL-031](docs/tasks.md#gl-031) | TODO |
 | [GL-032](docs/tasks.md#gl-032) | TODO |
+| [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
@@ -54,8 +55,8 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-017 / codex/gl-017
 - Completed — Added v0.1.0 version metadata, Linux and Windows license collection, Windows NSIS and portable ZIP packaging and smoke scripts, and the [release checklist and measurements](docs/release-v0.1.md).
 - Verified locally — Linux Release build, 26 Core checks, 19 Qt Quick checks, and AppImage launch and repository opening in isolated Ubuntu Base 24.04.5 userspace without the SDK, using offscreen and Xvfb/xcb. The AppImage is in `build/gl017/package/`. NSIS compiled against a fixture payload on Linux.
-- Blocker — [Run 47504995967](https://github.com/miladmoham1400/gitline/actions/runs/47504995967) could not start runners. Windows artifacts, installed and extracted sizes, and clean Windows smoke results are pending. The tag and release are pending.
-- Next step — Restore Actions or use a clean Windows x64 environment. Build and test both Windows artifacts from the same source revision as the Linux AppImage, record their sizes and hashes, then merge and publish the verified release. Review the existing same-name Git client before public distribution.
+- Windows verification deferred — [Run 47504995967](https://github.com/miladmoham1400/gitline/actions/runs/47504995967) could not start runners. Windows artifacts, installed and extracted sizes, and clean Windows smoke results are pending. The tag and release are pending.
+- Next step — Start GL-018. GL-034 owns the clean Windows checks and publication before the v1.0 release. The v0.1 candidate source revision is `11ef867`.
 
 ## Previous GL-016 Handoff
 

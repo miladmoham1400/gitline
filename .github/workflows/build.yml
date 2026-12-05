@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      windows_packages:
+        description: Build and verify Windows milestone release packages
+        type: boolean
+        default: false
       kernel:
         description: Benchmark full Linux v6.12 commit history
         type: boolean
@@ -105,7 +109,7 @@ jobs:
           python ..\tests\smoke_repository.py bin\gitlane.exe || exit /b 1
 
       - name: Build and verify Windows packages
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.windows_packages
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 || exit /b 1
@@ -116,7 +120,7 @@ jobs:
           type build\windows-package\windows-size-report.json >> "%GITHUB_STEP_SUMMARY%"
 
       - name: Store Windows installer and portable ZIP
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.windows_packages
         uses: actions/upload-artifact@v4
         with:
           name: gitlane-windows-x64-packages
