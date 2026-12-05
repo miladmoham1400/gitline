@@ -3,6 +3,7 @@ import QtQuick.Layouts 1.14
 
 Rectangle {
     id: changes
+    function focusCommit() { input.forceActiveFocus() }
     property var theme
     property var staged: []
     property var unstaged: []

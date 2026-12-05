@@ -32,6 +32,22 @@ bool matchesHead(const WriteTarget &target, const std::optional<ExpectedWriteHea
         && QString::fromStdString(snapshot->head.name) == expected->branch;
 }
 
+bool matchesReferenceGuards(const WriteTarget &target, const QMap<QString, QString> &guards)
+{
+    if (guards.isEmpty())
+        return true;
+    const auto snapshot = core::readRepository(target.directory.toUtf8().toStdString(), nullptr, false, true);
+    if (!snapshot)
+        return false;
+    for (auto guard = guards.cbegin(); guard != guards.cend(); ++guard)
+        if (!std::any_of(snapshot->refs.cbegin(), snapshot->refs.cend(), [&](const core::RepositoryRef &ref) {
+                return ref.kind == core::RefKind::Local && "refs/heads/" + QString::fromStdString(ref.name) == guard.key()
+                    && QString::fromStdString(ref.directId) == guard.value();
+            }))
+            return false;
+    return true;
+}
+
 bool matchesPatch(const WriteTarget &target, const QString &executable, const std::optional<PatchGuard> &expected)
 {
     return !expected || (!expected->fingerprint.isEmpty()
@@ -218,7 +234,8 @@ private:
                 deliver(job.target, {job.id, WriteState::Failed});
                 continue;
             }
-            if (!job.undo && !matchesHead(job.target, job.plan.expectedHead)) {
+            if (!job.undo && (!matchesHead(job.target, job.plan.expectedHead)
+                || !matchesReferenceGuards(job.target, job.plan.referenceGuards))) {
                 deliver(job.target, {job.id, WriteState::StaleHead});
                 continue;
             }
@@ -278,7 +295,7 @@ private:
                 deliver(job.target, {job.id, WriteState::RecoveryRequired});
                 continue;
             }
-            if (!matchesHead(job.target, job.plan.expectedHead)) {
+            if (!matchesHead(job.target, job.plan.expectedHead) || !matchesReferenceGuards(job.target, job.plan.referenceGuards)) {
                 recovery.markUnused(job.journal);
                 deliver(job.target, {job.id, WriteState::StaleHead, 0, -1, 0, job.journal});
                 continue;

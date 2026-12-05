@@ -3,6 +3,7 @@ import QtQuick.Layouts 1.14
 
 Rectangle {
     id: pane
+    signal investigateRequested(string mode, string path)
     property var theme
     property var diff
     property bool split: false
@@ -27,6 +28,18 @@ Rectangle {
                 color: theme.text
                 font.bold: true
                 font.pixelSize: theme.body
+            }
+            ShellButton {
+                theme: pane.theme
+                visible: !!pane.diff && !!pane.diff.path
+                label: qsTr("File history")
+                onTriggered: pane.investigateRequested("history", pane.diff.path)
+            }
+            ShellButton {
+                theme: pane.theme
+                visible: !!pane.diff && !!pane.diff.path
+                label: qsTr("Blame")
+                onTriggered: pane.investigateRequested("blame", pane.diff.path)
             }
             ShellButton { theme: pane.theme; label: qsTr("Close diff"); onTriggered: if (pane.diff) pane.diff.clear() }
         }

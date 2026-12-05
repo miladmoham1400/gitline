@@ -6,6 +6,7 @@
 #include "git_capabilities.h"
 #include "git_cli.h"
 #include "git_remote.h"
+#include "repo_settings.h"
 #include "working_status.h"
 
 #include <QCoreApplication>
@@ -21,6 +22,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTimer>
+#include <QUuid>
 #include <QtTest>
 
 #include <cstdio>
@@ -153,6 +155,212 @@ private slots:
         QVERIFY(cli.start(command));
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.takeFirst()[0].value<GitCli::Outcome>(), GitCli::Outcome::TimedOut);
+    }
+
+    void persistsProfilesAndWorktreeShortcutsAndRunsPaletteCommands()
+    {
+        using namespace gitlane;
+        struct ConfigScope {
+            QString previous = QCoreApplication::applicationName();
+            bool wasEnabled = QStandardPaths::isTestModeEnabled();
+            QString name = "gitlane-productivity-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+            ConfigScope()
+            {
+                QCoreApplication::setApplicationName(name);
+                QStandardPaths::setTestModeEnabled(true);
+            }
+            ~ConfigScope()
+            {
+                const auto directory = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+                if (QDir(directory).dirName() == name)
+                    QDir(directory).removeRecursively();
+                QCoreApplication::setApplicationName(previous);
+                QStandardPaths::setTestModeEnabled(wasEnabled);
+            }
+        } settings;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.filePath("main");
+        const auto linked = directory.filePath("linked");
+        QVERIFY(QDir().mkpath(root));
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"worktree", "add", "-b", "linked", linked}));
+        QVERIFY(updateJsonSetting({}, "unrelated", "keep this value"));
+        saveRepositorySidebarVisible(QFileInfo(root).canonicalFilePath(), false);
+        const auto git = QStandardPaths::findExecutable("git");
+
+        {
+            AppViewModel view;
+            QSignalSpy opened(&view, &AppViewModel::openProductivityView);
+            view.initialize({root, linked}, git);
+            QTRY_VERIFY(view.startupDone());
+            QTRY_VERIFY(view.changesWritable());
+            const auto first = view.repositoryTabs().first().toMap().value("id").toInt();
+            const auto linkedId = view.activeRepository();
+            QCOMPARE(view.productivityPreferences().value("profile").toString(), QString("Default"));
+
+            QVERIFY(view.editProductivity("global", "createProfile", "Keyboard review"));
+            QTRY_COMPARE(view.productivityPreferences().value("profile").toString(), QString("Keyboard review"));
+            QVERIFY(view.editProductivity("global", "theme", "light"));
+            QTRY_COMPARE(view.productivityPreferences().value("theme").toString(), QString("light"));
+            QVERIFY(!view.editProductivity("global", "shortcut", "ctrl+o", "history"));
+            QVERIFY(view.productivityPreferences().value("feedback").toString().contains("already assigned"));
+            QCOMPARE(view.productivityPreferences().value("shortcuts").toMap().value("history").toString(), QString("Ctrl+1"));
+
+            view.activateRepository(first);
+            QVERIFY(!view.sidebarVisible());
+            QVERIFY(view.editProductivity("repository", "theme", "high-contrast"));
+            QTRY_COMPARE(view.productivityPreferences().value("theme").toString(), QString("high-contrast"));
+            QVERIFY(view.editProductivity("repository", "shortcut", "Ctrl+Alt+9", "history"));
+            QTRY_COMPARE(view.productivityPreferences().value("shortcuts").toMap().value("history").toString(), QString("Ctrl+Alt+9"));
+            view.executeProductivityCommand("refs");
+            QVERIFY(view.sidebarVisible());
+            view.executeProductivityCommand("refs");
+            QVERIFY(!view.sidebarVisible());
+
+            QVERIFY(!view.findCommands("gtflw").isEmpty());
+            QCOMPARE(view.findCommands("gtflw").first().toMap().value("id").toString(), QString("flow"));
+            view.executeProductivityCommand("flow");
+            QCOMPARE(opened.count(), 1);
+            QCOMPARE(opened.last().first().toString(), QString("flow"));
+            view.executeProductivityCommand("next");
+            QCOMPARE(view.activeRepository(), linkedId);
+            QCOMPARE(view.productivityPreferences().value("theme").toString(), QString("light"));
+            QVERIFY(view.editProductivity("repository", "profile", "Default"));
+            QTRY_COMPARE(view.productivityPreferences().value("theme").toString(), QString("dark"));
+        }
+        QCOMPARE(readJsonSettings({}).value("unrelated").toString(), QString("keep this value"));
+        AppViewModel reopened;
+        reopened.initialize({linked, root}, git);
+        QTRY_VERIFY(reopened.changesWritable());
+        QTRY_COMPARE(reopened.productivityPreferences().value("theme").toString(), QString("high-contrast"));
+        QCOMPARE(reopened.productivityPreferences().value("shortcuts").toMap().value("history").toString(), QString("Ctrl+Alt+9"));
+        QVERIFY(!reopened.sidebarVisible());
+        reopened.executeProductivityCommand("next");
+        QCOMPARE(reopened.productivityPreferences().value("profile").toString(), QString("Default"));
+        QCOMPARE(reopened.productivityPreferences().value("shortcuts").toMap().value("history").toString(), QString("Ctrl+1"));
+    }
+
+    void followsRenamedFileHistoryAndBlamesAtEachRevision()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto oldName = QString("old [name].txt");
+        const auto newName = QString("new name.txt");
+        const auto put = [&](const QString &name, const QByteArray &contents) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "core.autocrlf", "false"}));
+        const auto original = QByteArray("first line\nsecond line\nkeep this line\n");
+        QVERIFY(put(oldName, original));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Initial file"}));
+        QByteArray initial;
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &initial));
+        QVERIFY(fixtureGit(root, {"mv", "--", oldName, newName}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Rename file"}));
+        QVERIFY(put(newName, "first line\nsecond rewritten\nkeep this line\n"));
+        QVERIFY(put("binary.dat", QByteArray("binary\0file", 11)));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "--author", "Second author <second@example.invalid>", "-m", "Edit file"}));
+        QByteArray tip;
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &tip));
+
+        AppViewModel view;
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        view.inspectFile("history", newName);
+        QTRY_COMPARE(view.fileInvestigation().value("state").toString(), QString("ready"));
+        const auto history = view.fileInvestigation().value("rows").toList();
+        QCOMPARE(history.size(), 3);
+        QCOMPARE(history.at(0).toMap().value("subject").toString(), QString("Edit file"));
+        QCOMPARE(history.at(1).toMap().value("previousPath").toString(), oldName);
+        QCOMPARE(history.at(2).toMap().value("path").toString(), oldName);
+        QCOMPARE(history.at(2).toMap().value("id").toByteArray(), initial);
+
+        view.inspectFile("blame", newName);
+        QTRY_COMPARE(view.fileInvestigation().value("state").toString(), QString("ready"));
+        const auto blame = view.fileInvestigation().value("rows").toList();
+        QCOMPARE(blame.size(), 3);
+        QCOMPARE(blame.at(0).toMap().value("id").toByteArray(), initial);
+        QCOMPARE(blame.at(1).toMap().value("id").toByteArray(), tip);
+        QCOMPARE(blame.at(1).toMap().value("author").toString(), QString("Second author"));
+        QCOMPARE(blame.at(1).toMap().value("content").toString(), QString("second rewritten"));
+
+        view.inspectFile("history", newName);
+        view.inspectFile("blame", oldName, QString::fromLatin1(initial));
+        QTRY_COMPARE(view.fileInvestigation().value("state").toString(), QString("ready"));
+        QCOMPARE(view.fileInvestigation().value("path").toString(), oldName);
+        QCOMPARE(view.fileInvestigation().value("rows").toList().at(1).toMap().value("content").toString(), QString("second line"));
+        view.inspectFile("blame", "binary.dat");
+        QTRY_COMPARE(view.fileInvestigation().value("state").toString(), QString("binary"));
+        view.inspectFile("blame", "../outside");
+        QTRY_COMPARE(view.fileInvestigation().value("state").toString(), QString("unavailable"));
+    }
+
+    void createsAndFinishesGitFlowBranchesFromReviewedRefs()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Primary"}));
+        QByteArray main, development, feature, actual;
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &main));
+        QVERIFY(fixtureGit(root, {"switch", "-c", "develop"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Development"}));
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &development));
+        QVERIFY(fixtureGit(root, {"switch", "main"}));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(view.previewFlow("start", "release", "beta").value("commit").toByteArray(), development);
+        QCOMPARE(view.previewFlow("start", "hotfix", "urgent").value("commit").toByteArray(), main);
+        const auto preview = view.previewFlow("start", "feature", "test");
+        QCOMPARE(preview.value("branch").toString(), QString("feature/test"));
+        QCOMPARE(preview.value("source").toString(), QString("develop"));
+        QCOMPARE(preview.value("commit").toByteArray(), development);
+        view.executeFlow(preview);
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(root, {"rev-parse", "feature/test"}, &actual));
+        QCOMPARE(actual, development);
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, main);
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(view.previewFlow("start", "feature", "test").contains("error"));
+        QVERIFY(view.previewFlow("finish", "feature", "test").contains("error"));
+
+        QVERIFY(fixtureGit(root, {"switch", "feature/test"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Feature"}));
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &feature));
+        QVERIFY(fixtureGit(root, {"switch", "develop"}));
+        view.gitWriteCompleted(view.activeRepository(), All);
+        QTRY_COMPARE(view.headName(), QString("develop"));
+        QTRY_VERIFY(view.changesWritable());
+        const auto finish = view.previewFlow("finish", "feature", "test");
+        QCOMPARE(finish.value("commit").toByteArray(), feature);
+        view.executeFlow(finish);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, feature);
+        QVERIFY(fixtureGit(root, {"rev-parse", "main"}, &actual));
+        QCOMPARE(actual, main);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, development);
     }
 
     void managesStashStackAndRestoresConflicts()
