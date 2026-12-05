@@ -80,6 +80,7 @@ WritePlan remotePlan(RemoteAction action, const QString &remote, const QString &
     plan.expectedHead = source;
     if (action == RemoteAction::Pull) {
         const auto tracking = "refs/remotes/" + remote + "/" + branch;
+        plan.pullTrackingRef = tracking;
         args << "fetch" << "--progress" << "--no-tags" << "--no-recurse-submodules"
              << "--no-prune-tags" << "--no-write-fetch-head" << "--refmap=" << "--" << remote << remoteRef + ":" + tracking;
         plan.steps.push_back({args, Refs, {}, true});

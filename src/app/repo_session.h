@@ -4,6 +4,7 @@
 #include "git_write_queue.h"
 
 #include <QString>
+#include <QVariantList>
 
 #include <atomic>
 
@@ -22,6 +23,13 @@ struct RepoSession
     bool writingRef = false;
     bool writingHistory = false;
     bool writingConflict = false;
+    bool writingRecovery = false;
+    quint64 recoveryListing = 0;
+    quint64 recoveryInspection = 0;
+    quint64 recoveryPruning = 0;
+    QVariantList recoveryRows;
+    RecoveryPreview recoveryReview;
+    QString recoveryFeedback;
     bool conflictPending = false;
     quint64 conflictRequest = 0;
     std::shared_ptr<const ConflictPreview> conflict;

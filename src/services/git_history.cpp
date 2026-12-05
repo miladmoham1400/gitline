@@ -403,6 +403,47 @@ bool prepareRebaseFinish(const WriteTarget &target, const QString &executable, g
 
 } // namespace
 
+bool prepareFastForward(const WriteTarget &target, WritePlan &plan)
+{
+    if (!plan.expectedHead || plan.expectedHead->branch.isEmpty() || target.bare || plan.steps.size() != 2)
+        return false;
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!lib.initialized || git_repository_open(&raw, target.directory.toUtf8().constData()) != 0)
+        return false;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+    git_oid fetched{};
+    if (git_repository_state(repo.get()) != GIT_REPOSITORY_STATE_NONE
+        || git_reference_name_to_id(&fetched, repo.get(), plan.pullTrackingRef.toUtf8().constData()) != 0)
+        return false;
+    const auto tip = commitAt(repo.get(), plan.expectedHead->id);
+    const auto source = commitAt(repo.get(), oidString(&fetched));
+    if (!tip || !source)
+        return false;
+    const auto beforeId = git_commit_id(tip.get());
+    const auto afterId = git_commit_id(source.get());
+    QSet<QString> paths;
+    if (!git_oid_equal(beforeId, afterId) && git_graph_descendant_of(repo.get(), beforeId, afterId) != 1) {
+        const auto beforeTree = treeAt(tip.get());
+        const auto afterTree = treeAt(source.get());
+        if (git_graph_descendant_of(repo.get(), afterId, beforeId) != 1 || !beforeTree || !afterTree
+            || !addChangedPaths(repo.get(), beforeTree.get(), afterTree.get(), paths) || !safeRebasePaths(paths)
+            || !fitsRecoveryBudget(target, repo.get(), paths, {afterTree.get()}))
+            return false;
+    }
+    const auto ref = "refs/heads/" + plan.expectedHead->branch;
+    plan.recovery.refs = QStringList{ref};
+    plan.recovery.expectedRefs = {{ref, plan.expectedHead->id}};
+    plan.recovery.paths = paths.values();
+    plan.recovery.paths.sort(Qt::CaseSensitive);
+    plan.recovery.historyState = true;
+    const unsigned scopes = Head | Refs | Index | (paths.isEmpty() ? 0u : Worktree);
+    plan.steps[1] = {{"--no-replace-objects", "-c", "protocol.allow=never", "-c", "submodule.recurse=false",
+        "merge", "--ff-only", "--no-overwrite-ignore", "--no-autostash", "--no-squash", "--", oidString(&fetched)},
+        scopes, {}};
+    return true;
+}
+
 RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream)
 {
     core::detail::Libgit2Session lib;

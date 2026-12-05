@@ -71,6 +71,7 @@ struct WritePlan
     std::optional<ConflictResolution> conflict = std::nullopt;
     std::optional<ConflictFinish> conflictFinish = std::nullopt;
     std::optional<RebaseRequest> rebase = std::nullopt;
+    QString pullTrackingRef = {};
 };
 
 struct WritePreview
@@ -114,11 +115,16 @@ public:
     quint64 submit(const WriteTarget &target, const QString &executable, const WritePlan &plan);
     void cancel(quint64 id);
     quint64 undo(const WriteTarget &target, const QString &id, const QByteArray &observedState = {});
-    void inspect(const WriteTarget &target, const QString &id);
+    void inspect(const WriteTarget &target, const QString &id, quint64 review = 0);
+    void catalogRecovery(const WriteTarget &target, quint64 review);
+    void pruneRecovery(const WriteTarget &target, quint64 review);
     void listRecovery(const WriteTarget &target);
 
 signals:
     void recoveryInspected(const gitlane::RecoveryPreview &preview);
+    void recoveryReviewed(const gitlane::WriteTarget &target, const gitlane::RecoveryPreview &preview, quint64 review);
+    void recoveryCatalog(const gitlane::WriteTarget &target, const QVector<gitlane::RecoveryPreview> &entries, quint64 review);
+    void recoveryPruned(const gitlane::WriteTarget &target, int removed, quint64 review);
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void stateChanged(quint64 id, gitlane::WriteState state);
     void progressChanged(quint64 id, int percent);

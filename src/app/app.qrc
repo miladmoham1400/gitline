@@ -18,6 +18,7 @@
         <file>PatchReview.qml</file>
         <file>ConflictEditor.qml</file>
         <file>RebasePlanner.qml</file>
+        <file>RecoveryPanel.qml</file>
         <file>brand-mark.png</file>
     </qresource>
 </RCC>

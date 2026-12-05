@@ -152,6 +152,60 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
     connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);
     connect(&writes_, &GitWriteQueue::stateChanged, this, &AppViewModel::writeStateChanged);
     connect(&writes_, &GitWriteQueue::progressChanged, this, &AppViewModel::writeProgressChanged);
+    const auto recoverySession = [this](const WriteTarget &target) {
+        return std::find_if(sessions_.begin(), sessions_.end(), [&](const RepoSession &session) {
+            return session.writeTarget.gitDirectory == target.gitDirectory;
+        });
+    };
+    connect(&writes_, &GitWriteQueue::recoveryCatalog, this,
+        [this, recoverySession](const WriteTarget &target, const QVector<RecoveryPreview> &entries, quint64 review) {
+            const auto session = recoverySession(target);
+            if (session == sessions_.end() || session->recoveryListing != review)
+                return;
+            session->recoveryListing = 0;
+            session->recoveryRows.clear();
+            QSet<QString> available;
+            for (const auto &entry : entries) {
+                session->recoveryRows << QVariantMap{{"id", entry.id}, {"summary", entry.summary},
+                    {"phase", entry.phase}, {"utc", entry.utc}};
+                if (entry.phase == "completed" || entry.phase == "prepared" || entry.phase == "restoring")
+                    available.insert(entry.id);
+            }
+            if (!available.contains(session->lastRefChange)) session->lastRefChange.clear();
+            if (!available.contains(session->lastDiscard)) session->lastDiscard.clear();
+            session->historyJournals.erase(std::remove_if(session->historyJournals.begin(), session->historyJournals.end(),
+                [&](const QString &id) { return !available.contains(id); }), session->historyJournals.end());
+            if (session->id == activeId_) {
+                emit recoveryChanged();
+                emit workingStatusChanged();
+            }
+        });
+    connect(&writes_, &GitWriteQueue::recoveryReviewed, this,
+        [this, recoverySession](const WriteTarget &target, const RecoveryPreview &preview, quint64 review) {
+            const auto session = recoverySession(target);
+            if (session == sessions_.end() || session->recoveryInspection != review)
+                return;
+            session->recoveryInspection = 0;
+            session->recoveryReview = preview;
+            if (preview.id.isEmpty())
+                session->recoveryFeedback = tr("This entry is no longer available.");
+            if (session->id == activeId_)
+                emit recoveryChanged();
+        });
+    connect(&writes_, &GitWriteQueue::recoveryPruned, this,
+        [this, recoverySession](const WriteTarget &target, int removed, quint64 review) {
+            const auto session = recoverySession(target);
+            if (session == sessions_.end() || session->recoveryPruning != review)
+                return;
+            session->recoveryPruning = 0;
+            session->recoveryFeedback = removed < 0 ? tr("Cleanup could not finish. Refresh the journal and try again.")
+                : removed == 0 ? tr("No expired entries to remove.")
+                : tr("Removed %n expired recovery entry(s).", nullptr, removed);
+            session->recoveryListing = nextRecoveryRequest_++;
+            writes_.catalogRecovery(session->writeTarget, session->recoveryListing);
+            if (session->id == activeId_)
+                emit recoveryChanged();
+        });
     connect(&writes_, &GitWriteQueue::recoveryInspected, this, &AppViewModel::recoveryInspected);
     connect(&writes_, &GitWriteQueue::recoveryListed, this, &AppViewModel::recoveryListed);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
@@ -241,6 +295,7 @@ void AppViewModel::openRepository(const QString &path)
     activeId_ = id;
     emit conflictChanged();
     emit rebaseChanged();
+    emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -304,6 +359,7 @@ void AppViewModel::activateRepository(int id)
     activeId_ = id;
     emit conflictChanged();
     emit rebaseChanged();
+    emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -336,6 +392,7 @@ void AppViewModel::closeRepository(int id)
     if (active) {
         emit conflictChanged();
         emit rebaseChanged();
+        emit recoveryChanged();
         emit patchChanged();
         emit commitDraftChanged();
         emit workingStatusChanged();
@@ -1108,6 +1165,94 @@ void AppViewModel::runRebase(bool interactive, const QVariantList &items)
     submitChangesPlan(plan, false);
 }
 
+QVariantList AppViewModel::recoveryRows() const
+{
+    const auto *session = activeSession();
+    return session ? session->recoveryRows : QVariantList{};
+}
+
+QVariantMap AppViewModel::recoveryReview() const
+{
+    const auto *session = activeSession();
+    if (!session || session->recoveryReview.id.isEmpty())
+        return {};
+    const auto &review = session->recoveryReview;
+    QStringList scopes{tr("HEAD")};
+    if (review.scopes & Refs) scopes << tr("References");
+    if (review.scopes & Index) scopes << tr("Index");
+    if (review.scopes & Worktree) scopes << tr("Working files");
+    return {{"id", review.id}, {"summary", review.summary}, {"phase", review.phase},
+            {"state", review.state}, {"paths", review.paths}, {"refs", review.refs},
+            {"differences", review.differences}, {"scopes", scopes.join(", ")}};
+}
+
+QString AppViewModel::recoveryFeedback() const
+{
+    const auto *session = activeSession();
+    return session ? session->recoveryFeedback : QString{};
+}
+
+bool AppViewModel::recoveryBusy() const
+{
+    const auto *session = activeSession();
+    return session && (session->recoveryListing || session->recoveryInspection
+        || session->recoveryPruning || session->writingRecovery);
+}
+
+void AppViewModel::refreshRecovery()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || session->writeTarget.gitDirectory.isEmpty() || session->writingRecovery)
+        return;
+    const auto previous = session->recoveryReview.id;
+    session->recoveryListing = nextRecoveryRequest_++;
+    writes_.catalogRecovery(session->writeTarget, session->recoveryListing);
+    if (!previous.isEmpty())
+        reviewRecovery(previous);
+    emit recoveryChanged();
+}
+
+void AppViewModel::reviewRecovery(const QString &journal)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || session->writeTarget.gitDirectory.isEmpty()
+        || journal.isEmpty() || session->writingRecovery || session->recoveryPruning)
+        return;
+    session->recoveryReview = {};
+    session->recoveryFeedback.clear();
+    session->recoveryInspection = nextRecoveryRequest_++;
+    writes_.inspect(session->writeTarget, journal, session->recoveryInspection);
+    emit recoveryChanged();
+}
+
+void AppViewModel::restoreReviewedRecovery(const QString &journal)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || changesBusy() || recoveryBusy() || session->recoveryReview.id != journal
+        || session->recoveryReview.observedState.isEmpty() || session->recoveryReview.state != "ready")
+        return;
+    session->writingCommit = session->writingPatch = session->writingRef = session->undoingRef = false;
+    session->writingDiscard = session->undoingDiscard = session->writingHistory = session->undoingHistory = false;
+    session->writingConflict = false;
+    session->writingRecovery = true;
+    session->recoveryFeedback = tr("Restoring the reviewed state…");
+    session->changesWrite = undoWrite(session->id, journal, session->recoveryReview.observedState);
+    emit recoveryChanged();
+    emit workingStatusChanged();
+}
+
+void AppViewModel::pruneRecovery()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || changesBusy() || recoveryBusy() || session->writeTarget.gitDirectory.isEmpty())
+        return;
+    session->recoveryReview = {};
+    session->recoveryFeedback = tr("Removing expired recovery entries…");
+    session->recoveryPruning = nextRecoveryRequest_++;
+    writes_.pruneRecovery(session->writeTarget, session->recoveryPruning);
+    emit recoveryChanged();
+}
+
 bool AppViewModel::historyCanUndo() const
 {
     const auto *session = activeSession();
@@ -1202,6 +1347,26 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     const bool isRemote = result.id == remoteJob_;
     session->changesWrite = 0;
     const bool history = session->writingHistory;
+    if (std::exchange(session->writingRecovery, false)) {
+        const auto id = session->recoveryReview.id;
+        session->recoveryReview = {};
+        session->awaitingWriteRefresh = bool(result.affectedScopes);
+        if (success) {
+            session->historyJournals.removeAll(id);
+            if (session->lastRefChange == id) session->lastRefChange.clear();
+            if (session->lastDiscard == id) session->lastDiscard.clear();
+        }
+        session->recoveryFeedback = success ? tr("Reviewed state restored.")
+            : result.state == WriteState::PartialFailure ? tr("Restore stopped partway through. Review the entry to resume.")
+            : tr("Restore could not start. Review the entry again and check for repository changes.");
+        session->recoveryListing = nextRecoveryRequest_++;
+        writes_.catalogRecovery(session->writeTarget, session->recoveryListing);
+        if (session->id == activeId_) {
+            emit recoveryChanged();
+            emit workingStatusChanged();
+        }
+        return;
+    }
     const bool conflict = std::exchange(session->writingConflict, false);
     session->awaitingWriteRefresh = result.affectedScopes
         & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u) | (history ? Head | Refs : 0u));
