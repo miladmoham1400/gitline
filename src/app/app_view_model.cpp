@@ -331,6 +331,7 @@ void AppViewModel::openRepository(const QString &path)
     emit repositoryToolsChanged();
     emit rebaseChanged();
     emit rebasePredictionChanged();
+    emit splitChanged();
     emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
@@ -405,6 +406,7 @@ void AppViewModel::activateRepository(int id)
     emit repositoryToolsChanged();
     emit rebaseChanged();
     emit rebasePredictionChanged();
+    emit splitChanged();
     emit recoveryChanged();
     emit patchChanged();
     emit commitDraftChanged();
@@ -442,6 +444,7 @@ void AppViewModel::closeRepository(int id)
         emit repositoryToolsChanged();
         emit rebaseChanged();
         emit rebasePredictionChanged();
+        emit splitChanged();
         emit recoveryChanged();
         emit patchChanged();
         emit commitDraftChanged();
@@ -1197,12 +1200,19 @@ QVariantMap AppViewModel::rebasePreview() const
         return {};
     const auto &preview = *session->rebase;
     QVariantList commits;
+    QVariantList autosquash;
+    bool suggested = false;
+    for (const auto &item : suggestAutosquash(preview.commits)) {
+        suggested |= item.action != "pick";
+        autosquash.append(QVariantMap{{"id", item.id}, {"action", item.action}});
+    }
     for (const auto &commit : preview.commits)
         commits << QVariantMap{{"id", commit.id}, {"subject", commit.subject}, {"message", commit.message}};
     const auto prefix = preview.upstream.startsWith("refs/heads/") ? 11 : 13;
     return {{"branch", preview.branch}, {"head", preview.head}, {"upstream", preview.upstream.mid(prefix)},
             {"onto", preview.onto}, {"upstreamRef", preview.upstream}, {"base", preview.base}, {"commits", commits}, {"error", preview.error},
-            {"prediction", predictionDetails(preview.prediction)}};
+            {"prediction", predictionDetails(preview.prediction)},
+            {"autosquash", suggested ? autosquash : QVariantList{}}};
 }
 
 void AppViewModel::previewRebase(const QString &upstream)
@@ -1230,6 +1240,66 @@ void AppViewModel::previewRebase(const QString &upstream)
                 emit rebaseChanged();
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
+}
+
+QVariantMap AppViewModel::splitPreview() const
+{
+    const auto *session = activeSession();
+    return session ? session->splitPreview : QVariantMap{};
+}
+
+void AppViewModel::previewSplit(const QString &commit)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (!historyWritable() || session == sessions_.end())
+        return;
+    const auto revision = ++session->splitRequest;
+    const auto id = session->id;
+    session->splitPreview = {{"pending", true}};
+    emit splitChanged();
+    QMetaObject::invokeMethod(worker_, [this, revision, id, commit, target = session->writeTarget] {
+        const auto preview = readSplitPreview(target, commit);
+        QVariantList descendants;
+        for (const auto &entry : preview.descendants)
+            descendants.append(QVariantMap{{"id", entry.id}, {"subject", entry.subject}});
+        const QVariantMap data{{"commit", preview.commit}, {"subject", preview.subject}, {"branch", preview.branch},
+            {"head", preview.head}, {"paths", preview.paths}, {"descendants", descendants}, {"error", preview.error}};
+        QMetaObject::invokeMethod(this, [this, revision, id, data] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->splitRequest != revision)
+                return;
+            session->splitPreview = data;
+            if (id == activeId_)
+                emit splitChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::cancelSplit()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end())
+        return;
+    ++session->splitRequest;
+    session->splitPreview.clear();
+    emit splitChanged();
+}
+
+void AppViewModel::runSplit(const QStringList &firstPaths, const QString &firstMessage, const QString &secondMessage)
+{
+    const auto preview = splitPreview();
+    if (!historyWritable() || preview.value("pending").toBool() || !preview.value("error").toString().isEmpty() ||
+        preview.value("head").toString().isEmpty() || firstPaths.isEmpty() ||
+        firstPaths.size() >= preview.value("paths").toStringList().size() ||
+        firstMessage.trimmed().isEmpty() || secondMessage.trimmed().isEmpty())
+        return;
+
+    WritePlan plan;
+    plan.summary = tr("Split commit %1").arg(preview.value("commit").toString().left(10));
+    plan.expectedHead = ExpectedWriteHead{preview.value("head").toString(), preview.value("branch").toString()};
+    plan.split = SplitRequest{preview.value("commit").toString(), firstPaths, firstMessage, secondMessage};
+    cancelSplit();
+    submitChangesPlan(plan, false);
 }
 
 void AppViewModel::runRebase(bool interactive, const QVariantList &items)
@@ -1839,7 +1909,7 @@ void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
     session->writingRef = session->undoingRef = false;
     session->writingConflict = plan.conflict.has_value() || plan.conflictFinish.has_value();
     session->writingRepositoryTools = plan.repositoryAction.has_value();
-    session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value() || plan.rebase.has_value();
+    session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value() || plan.rebase.has_value() || plan.split.has_value();
     session->undoingHistory = false;
     session->writingCommit = commit;
     session->writingDiscard = discard;

@@ -44,6 +44,8 @@ struct RepoSession
     quint64 predictionRequest = 0;
     QVariantMap rebasePrediction;
     bool rebasePending = false;
+    quint64 splitRequest = 0;
+    QVariantMap splitPreview;
     bool undoingRef = false;
     QString lastRefChange;
     QString settingsKey;

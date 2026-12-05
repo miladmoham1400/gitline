@@ -68,6 +68,20 @@ Item {
             mouseRelease(source, landing.x + 1, landing.y, Qt.LeftButton)
         }
 
+        function test_autosquashShowsSuggestedOrder() {
+            var original = fixture.rebasePreview
+            var preview = Object.assign({}, original)
+            preview.autosquash = [{id: "id-second", action: "pick"}, {id: "id-first", action: "fixup"}]
+            fixture.rebasePreview = preview
+            planner.visible = true
+            mouseClick(findChild(planner, "suggestAutosquash"))
+            compare(planner.currentOrder, "id-second id-first")
+            verify(planner.interactive)
+            compare(submitted.count, 0)
+            planner.visible = false
+            fixture.rebasePreview = original
+        }
+
         function test_sidebarPreviewAndCommitReorder() {
             drag(findChild(sidebar, "historyBranch:topic"), findChild(sidebar, "historyBranch:main"))
             tryCompare(opened, "count", 1)

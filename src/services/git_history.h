@@ -66,6 +66,30 @@ struct RebaseRequest
     QVector<RebaseItem> items;
 };
 
+struct SplitPreview
+{
+    QString branch;
+    QString head;
+    QString commit;
+    QString subject;
+    QString error;
+    QStringList paths;
+    QVector<RebaseCommit> descendants; // Oldest first.
+};
+
+struct SplitRequest
+{
+    QString commit;
+    QStringList firstPaths;
+    QString firstMessage;
+    QString secondMessage;
+};
+
+SplitPreview readSplitPreview(const WriteTarget &target, const QString &commit);
+bool prepareSplitWrite(const WriteTarget &target, WritePlan &plan);
+bool writeCommitSplit(const WriteTarget &target, const WritePlan &plan);
+QVector<RebaseItem> suggestAutosquash(const QVector<RebaseCommit> &commits);
+
 RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream);
 RebasePrediction predictRebase(const WriteTarget &target, const RebasePreview &preview, const QStringList &order);
 bool prepareFastForward(const WriteTarget &target, WritePlan &plan);

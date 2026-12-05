@@ -23,6 +23,7 @@ Rectangle {
     property bool pending: false
     signal folderRequested(int row)
     signal fileRequested(int row)
+    signal splitRequested(string commit)
 
     color: theme.surface
     border.color: theme.line
@@ -89,6 +90,17 @@ Rectangle {
                     }
                 }
 
+                ShellButton {
+                    theme: panel.theme
+                    objectName: "splitCommitAction"
+                    visible: !panel.preview.action && !panel.comparing && !panel.mergeCommit
+                    enabled: !!panel.historyController && panel.historyController.historyWritable
+                    label: qsTr("Split commit")
+                    onTriggered: {
+                        panel.showingActions = false
+                        panel.splitRequested(panel.selectedCommit)
+                    }
+                }
                 ShellButton {
                     theme: panel.theme
                     visible: !panel.preview.action

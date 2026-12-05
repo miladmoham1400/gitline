@@ -1052,6 +1052,206 @@ private slots:
         QVERIFY(read({"status", "--porcelain"}).isEmpty());
     }
 
+    void splitsOlderCommitAndPreservesTreeAndLocalChanges()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name, const QByteArray &contents) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const auto git = [&](const QStringList &arguments) {
+            QByteArray bytes;
+            fixtureGit(root, arguments, &bytes);
+            return bytes;
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(put("first.txt", "base first\n"));
+        QVERIFY(put("second.txt", "base second\n"));
+        QVERIFY(put("local.txt", "base local\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        const auto base = git({"rev-parse", "HEAD"});
+        QVERIFY(put("first.txt", "changed first\n"));
+        QVERIFY(put("second.txt", "changed second\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Combined"}));
+        const auto combined = git({"rev-parse", "HEAD"});
+        const auto combinedTree = git({"rev-parse", "HEAD^{tree}"});
+        QVERIFY(put("later.txt", "later\n"));
+        QVERIFY(fixtureGit(root, {"add", "later.txt"}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Later"}));
+        const auto original = git({"rev-parse", "HEAD"});
+        const auto finalTree = git({"rev-parse", "HEAD^{tree}"});
+        QVERIFY(put("local.txt", "staged value\n"));
+        QVERIFY(fixtureGit(root, {"add", "local.txt"}));
+        QVERIFY(put("local.txt", "unstaged value\n"));
+        QVERIFY(put("untracked.txt", "untracked value\n"));
+        const auto status = git({"--no-optional-locks", "status", "--porcelain=v1"});
+        const auto indexFile = directory.filePath(".git/index");
+        const auto readFile = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        const auto index = readFile(indexFile);
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewSplit(QString::fromLatin1(combined));
+        QTRY_COMPARE(view.splitPreview().value("paths").toStringList(), (QStringList{"first.txt", "second.txt"}));
+        QCOMPARE(view.splitPreview().value("descendants").toList().size(), 1);
+        view.cancelSplit();
+        QVERIFY(view.splitPreview().isEmpty());
+        QCOMPARE(writes.count(), 0);
+        QCOMPARE(git({"rev-parse", "HEAD"}), original);
+        QCOMPARE(readFile(indexFile), index);
+        QCOMPARE(git({"--no-optional-locks", "status", "--porcelain=v1"}), status);
+
+        view.previewSplit(QString::fromLatin1(combined));
+        QTRY_COMPARE(view.splitPreview().value("head").toByteArray(), original);
+        view.runSplit({"untracked.txt"}, "Invalid first", "Invalid second");
+        QTRY_COMPARE(writes.count(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::HistoryPreflight);
+        QCOMPARE(git({"rev-parse", "HEAD"}), original);
+
+        view.previewSplit(QString::fromLatin1(combined));
+        QTRY_COMPARE(view.splitPreview().value("head").toByteArray(), original);
+        view.runSplit({"second.txt"}, "Second change", "First change");
+        QTRY_COMPARE(writes.count(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(git({"rev-parse", "HEAD^{tree}"}), finalTree);
+        QCOMPARE(git({"rev-parse", "HEAD~1^{tree}"}), combinedTree);
+        QCOMPARE(git({"rev-parse", "HEAD~3"}), base);
+        QCOMPARE(git({"log", "-3", "--format=%s"}), QByteArray("Later\nFirst change\nSecond change"));
+        QCOMPARE(git({"show", "HEAD~2:first.txt"}), QByteArray("base first"));
+        QCOMPARE(git({"show", "HEAD~2:second.txt"}), QByteArray("changed second"));
+        QCOMPARE(readFile(indexFile), index);
+        QCOMPARE(readFile(directory.filePath("local.txt")), QByteArray("unstaged value\n"));
+        QCOMPARE(readFile(directory.filePath("untracked.txt")), QByteArray("untracked value\n"));
+        QCOMPARE(git({"--no-optional-locks", "status", "--porcelain=v1"}), status);
+        QTRY_VERIFY(view.historyWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.count(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(git({"rev-parse", "HEAD"}), original);
+        QCOMPARE(readFile(indexFile), index);
+        QCOMPARE(git({"--no-optional-locks", "status", "--porcelain=v1"}), status);
+
+        QTRY_VERIFY(view.historyWritable());
+        view.previewSplit(QString::fromLatin1(base));
+        QTRY_COMPARE(view.splitPreview().value("head").toByteArray(), original);
+        QVERIFY(fixtureGit(root, {"update-ref", "refs/heads/main", QString::fromLatin1(combined)}));
+        view.runSplit({"first.txt"}, "Root part one", "Root part two");
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::StaleHead);
+        QCOMPARE(git({"rev-parse", "HEAD"}), combined);
+        QVERIFY(fixtureGit(root, {"update-ref", "refs/heads/main", QString::fromLatin1(original)}));
+
+        QTRY_VERIFY(view.historyWritable());
+        view.previewSplit(QString::fromLatin1(base));
+        QTRY_COMPARE(view.splitPreview().value("head").toByteArray(), original);
+        view.runSplit({"first.txt"}, "Root part one", "Root part two");
+        QTRY_COMPARE(writes.size(), 5);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(git({"rev-parse", "HEAD^{tree}"}), finalTree);
+        QCOMPARE(git({"log", "--reverse", "--format=%s"}), QByteArray("Root part one\nRoot part two\nCombined\nLater"));
+        QCOMPARE(readFile(indexFile), index);
+    }
+
+    void suggestsAndRunsAutosquash()
+    {
+        using namespace gitlane;
+        const auto suggestion = suggestAutosquash({{"aaaa", "Target", {}}, {"bbbb", "Other", {}},
+            {"cccc", "fixup! Target", {}}, {"dddd", "squash! aaaa", {}}, {"eeee", "fixup! Missing", {}}});
+        QCOMPARE(suggestion[1].id, QString("cccc"));
+        QCOMPARE(suggestion[1].action, QString("fixup"));
+        QCOMPARE(suggestion[2].id, QString("dddd"));
+        QCOMPARE(suggestion[2].action, QString("squash"));
+        QCOMPARE(suggestion[3].id, QString("bbbb"));
+        QCOMPARE(suggestion[4].action, QString("pick"));
+        const auto ambiguous = suggestAutosquash({{"aaaa", "Repeated", {}}, {"bbbb", "Repeated", {}},
+                                                {"cccc", "fixup! Repeated", {}}});
+        QCOMPARE(ambiguous.last().action, QString("pick"));
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write("content\n") == 8;
+        };
+        const auto git = [&](const QStringList &arguments) {
+            QByteArray bytes;
+            fixtureGit(root, arguments, &bytes);
+            return bytes;
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "user.name", "GitLane Test"}));
+        QVERIFY(fixtureGit(root, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(root, {"config", "commit.gpgsign", "false"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"switch", "-c", "topic"}));
+        for (const auto &step : QVector<QPair<QString, QString>>{{"target.txt", "Target"}, {"other.txt", "Other"},
+                {"fix.txt", "fixup! Target"}, {"squash.txt", "squash! Target"}}) {
+            QVERIFY(put(step.first));
+            QVERIFY(fixtureGit(root, {"add", step.first}));
+            QVERIFY(fixtureGit(root, {"commit", "-m", step.second}));
+        }
+        const auto original = git({"rev-parse", "HEAD"});
+        const auto tree = git({"rev-parse", "HEAD^{tree}"});
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("head").toByteArray(), original);
+        const auto items = view.rebasePreview().value("autosquash").toList();
+        QCOMPARE(items.size(), 4);
+        QCOMPARE(items[1].toMap().value("action").toString(), QString("fixup"));
+        QCOMPARE(items[2].toMap().value("action").toString(), QString("squash"));
+        view.runRebase(true, items);
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(git({"rev-parse", "HEAD^{tree}"}), tree);
+        QCOMPARE(git({"log", "--reverse", "--format=%s", "main..HEAD"}), QByteArray("Target\nOther"));
+        QTRY_VERIFY(view.historyWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(git({"rev-parse", "HEAD"}), original);
+
+        QTemporaryDir upstream;
+        QVERIFY(upstream.isValid());
+        QVERIFY(fixtureGit(root, {"worktree", "add", upstream.path(), "main"}));
+        QFile conflicting(upstream.filePath("target.txt"));
+        QVERIFY(conflicting.open(QIODevice::WriteOnly));
+        QCOMPARE(conflicting.write("upstream content\n"), 17);
+        conflicting.close();
+        QVERIFY(fixtureGit(upstream.path(), {"add", "target.txt"}));
+        QVERIFY(fixtureGit(upstream.path(), {"commit", "-m", "Upstream target"}));
+        const auto initialStatus = git({"--no-optional-locks", "status", "--porcelain=v1"});
+        const auto beforeAbort = git({"show-ref", "--heads"});
+        QTRY_VERIFY(view.historyWritable());
+        view.previewRebase("refs/heads/main");
+        QTRY_COMPARE(view.rebasePreview().value("prediction").toMap().value("state").toString(), QString("conflict"));
+        view.runRebase(true, view.rebasePreview().value("autosquash").toList());
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::PartialFailure);
+        QTRY_COMPARE(view.conflictOperation(), QString("rebase"));
+        QTRY_VERIFY(view.changesWritable());
+        view.finishConflictOperation(true);
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.conflictOperation().isEmpty());
+        QCOMPARE(git({"show-ref", "--heads"}), beforeAbort);
+        QCOMPARE(git({"rev-parse", "HEAD^{tree}"}), tree);
+        QCOMPARE(git({"--no-optional-locks", "status", "--porcelain=v1"}), initialStatus);
+
+    }
+
     void rebaseSimulationPreservesLinkedWorktree()
     {
         using namespace gitlane;

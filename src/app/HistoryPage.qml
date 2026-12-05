@@ -7,6 +7,7 @@ Item {
     function focusSearch() { searchInput.forceActiveFocus() }
     function openCommitActions() { detailsPane.showingActions = true }
     signal investigateRequested(string mode, string path)
+    signal splitRequested(string commit)
     property var historyController
     property bool displayWriteFeedback: false
     property var theme
@@ -346,6 +347,7 @@ Item {
             changedFiles: history.changedFiles
             onFolderRequested: history.toggleFolder(row)
             onFileRequested: history.openFile(row)
+            onSplitRequested: history.splitRequested(commit)
         }
     }
 

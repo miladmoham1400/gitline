@@ -113,8 +113,8 @@ public:
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
         if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
-            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase && !plan.repositoryAction)
-            || ((plan.history || plan.conflict || plan.conflictFinish || plan.rebase) && !plan.requiresRecovery)
+            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase && !plan.repositoryAction && !plan.split)
+            || ((plan.history || plan.conflict || plan.conflictFinish || plan.rebase || plan.split) && !plan.requiresRecovery)
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
             })) {
@@ -287,7 +287,11 @@ private:
                 deliver(job.target, {job.id, WriteState::StalePatch});
                 continue;
             }
-            unsigned scopes = 0;
+            if (job.plan.split && !prepareSplitWrite(job.target, lane.current.plan)) {
+                deliver(job.target, {job.id, WriteState::HistoryPreflight});
+                continue;
+            }
+            unsigned scopes = job.plan.split ? Head | Refs : 0u;
             for (const auto &step : job.plan.steps)
                 scopes |= step.scopes;
             lane.current.journal = recovery.prepare(job.plan.summary, scopes, job.plan.recovery);
@@ -322,6 +326,19 @@ private:
                     deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});
                     continue;
                 }
+            }
+            if (job.plan.split) {
+                state(job.id, WriteState::Running);
+                const bool written = writeCommitSplit(job.target, job.plan);
+                if (!written) {
+                    recovery.markUnused(job.journal);
+                    deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});
+                } else {
+                    const bool sealed = recovery.seal(job.journal);
+                    deliver(job.target, {job.id, sealed ? WriteState::Succeeded : WriteState::PartialFailure,
+                                         1, 0, Head | Refs, job.journal});
+                }
+                continue;
             }
             if (job.plan.conflict) {
                 if (!prepareConflictWrite(job.target, lane.current.plan)) {

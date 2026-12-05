@@ -87,6 +87,22 @@ Rectangle {
         updateValidity()
     }
 
+    function useAutosquash() {
+        var items = preview.autosquash || []
+        var ids = []
+        for (var i = 0; i < items.length; ++i) {
+            var row = rowFor(items[i].id)
+            if (row !== i)
+                commits.move(row, i, 1)
+            commits.setProperty(i, "action", items[i].action)
+            ids.push(items[i].id)
+        }
+        orderedIds = ids
+        selectedId = ids.length ? ids[0] : ""
+        interactive = true
+        updateValidity()
+    }
+
     function run() {
         var order = []
         if (interactive) {
@@ -159,13 +175,25 @@ Rectangle {
             }
         }
 
-        ShellButton {
-            objectName: "toggleInteractiveRebase"
-            theme: planner.theme
-            label: qsTr("Interactive")
-            selected: planner.interactive
-            enabled: commits.count > 0 && !planner.stale
-            onTriggered: planner.interactive = !planner.interactive
+        Flow {
+            Layout.fillWidth: true
+            spacing: 5
+            ShellButton {
+                objectName: "toggleInteractiveRebase"
+                theme: planner.theme
+                label: qsTr("Interactive")
+                selected: planner.interactive
+                enabled: commits.count > 0 && !planner.stale
+                onTriggered: planner.interactive = !planner.interactive
+            }
+            ShellButton {
+                objectName: "suggestAutosquash"
+                theme: planner.theme
+                label: qsTr("Use autosquash order")
+                visible: (planner.preview.autosquash || []).length > 0
+                enabled: !planner.stale
+                onTriggered: planner.useAutosquash()
+            }
         }
 
         RowLayout {

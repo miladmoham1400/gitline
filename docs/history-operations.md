@@ -23,3 +23,15 @@ Opening the rebase planner simulates the original replay order over the selected
 The worker uses a temporary bare repository with a read-only alternate for the original objects. Each replay step uses an in-memory index and writes any result only to the temporary object store. The temporary directory is removed on success, on the first conflict, and on error. No checkout, hook, or external merge driver runs during prediction. The result reports the first commit that conflicts and up to 200 paths at that step. Later conflicts may appear after resolution. Differences between libgit2's merge implementation and the real Git rebase can still affect the result. The existing rebase preflight validates the live refs, index, and worktree before execution.
 
 The simulation uses libgit2's [in-memory cherry-pick](https://libgit2.org/docs/reference/main/cherrypick/git_cherrypick_commit.html) and [read-only object alternates](https://libgit2.org/docs/reference/v1.9.5/odb/git_odb_add_disk_alternate.html).
+
+## Split a commit by file
+
+Select a commit in the history and choose **Actions → Split commit**. Select the complete file changes for the first new commit. The remaining files go into the second. Enter both messages and review the displayed order, including any descendants that keep their existing order and content. Closing the preview cancels the operation. After confirmation, use **Undo history** or the recovery timeline to restore the prior branch.
+
+Splitting supports a root or ordinary commit among the latest 128 commits of the checked-out branch, with a linear path to HEAD and 2–512 supported changed files. Group related directory and file replacements together. A merge, symlink change, submodule change, or a partition that changes additional paths is refused. Messages are limited to 2 KiB in UTF-8. Replacing a signed commit or descendant creates a new unsigned commit.
+
+The queue prepares a recovery journal before creating replacement commits. It verifies the original final tree against the proposed tip, then publishes one guarded branch update. The index and working files are preserved, including staged and unstaged changes. Existing branches and tags keep pointing to their original commits.
+
+## Preview autosquash
+
+Open an upstream in the rebase planner and choose **Use autosquash order** when there are suggestions. GitLane moves matching `fixup!` and `squash!` commits after their targets and assigns the corresponding actions. A match can use a unique prior subject, commit ID prefix, or subject prefix. Ambiguous, unmatched, and `amend!` markers stay ordinary picks. Review the reordered plan, rerun conflict prediction if needed, and confirm the interactive rebase to apply it. The conflict editor's **Abort** action restores the pre-rebase state if Git stops on a conflict.
