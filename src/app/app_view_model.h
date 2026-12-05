@@ -34,6 +34,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool writeError READ writeError NOTIFY workingStatusChanged)
     Q_PROPERTY(QVariantMap patchDetails READ patchDetails NOTIFY patchChanged)
     Q_PROPERTY(bool discardCanUndo READ discardCanUndo NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool refCanUndo READ refCanUndo NOTIFY workingStatusChanged)
     Q_PROPERTY(QString backendVersion READ backendVersion CONSTANT)
     Q_PROPERTY(QString repositoryState READ repositoryState NOTIFY startupChanged)
     Q_PROPERTY(QString headSummary READ headSummary NOTIFY startupChanged)
@@ -100,6 +101,12 @@ public:
     Q_INVOKABLE void undoDiscard();
     QVariantMap patchDetails() const;
     bool discardCanUndo() const;
+
+    Q_INVOKABLE void changeRef(const QString &action, const QString &name, const QString &value = {},
+                               const QString &message = {});
+    Q_INVOKABLE void toggleHiddenRefs();
+    Q_INVOKABLE void undoRefChange();
+    bool refCanUndo() const;
 
     QVariantList stagedFiles() const;
     QVariantList unstagedFiles() const;

@@ -10,6 +10,10 @@ Rectangle {
     property string operationName
     property var repositoryTabs: []
     property var sidebarRows: []
+    property bool refCanUndo
+    signal refRequested(string action, string name, string value, string message)
+    signal hiddenRefsRequested()
+    signal refUndoRequested()
     property int activeRepository: 0
     property bool sidebarVisible: false
     property var stagedFiles: []
@@ -281,6 +285,14 @@ Rectangle {
                 visible: !shell.designPreview && shell.sidebarVisible
                 theme: theme
                 rows: shell.sidebarRows
+                repositoryId: shell.activeRepository
+                writable: shell.changesWritable
+                canUndo: shell.refCanUndo
+                feedback: shell.writeFeedback
+                failed: shell.writeError
+                onActionRequested: shell.refRequested(action, name, value, message)
+                onHiddenRequested: shell.hiddenRefsRequested()
+                onUndoRequested: shell.refUndoRequested()
             }
 
             Row {

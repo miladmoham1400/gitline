@@ -1,12 +1,12 @@
 # GitLane Project Status
 
-Planning last updated on 2026-12-04.
+Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-015 branch from updated main and implement branch and tag management.
+- Active task — [GL-015](docs/tasks.md#gl-015)
+- Current owner — Milad
+- Working branch — codex/gl-015
+- Next step — Implement and verify branch and tag management.
 - Recorded blocker — None
 
 ## Task Status
@@ -29,7 +29,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-012](docs/tasks.md#gl-012) | DONE |
 | [GL-013](docs/tasks.md#gl-013) | DONE |
 | [GL-014](docs/tasks.md#gl-014) | DONE |
-| [GL-015](docs/tasks.md#gl-015) | TODO |
+| [GL-015](docs/tasks.md#gl-015) | IN_PROGRESS |
 | [GL-016](docs/tasks.md#gl-016) | TODO |
 | [GL-017](docs/tasks.md#gl-017) | TODO |
 | [GL-018](docs/tasks.md#gl-018) | TODO |

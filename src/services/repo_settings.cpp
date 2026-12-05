@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -46,7 +47,7 @@ bool repositorySidebarVisible(const QString &key)
     return readSettings(settingsPath(key)).value(QStringLiteral("sidebarVisible")).toBool(true);
 }
 
-void saveRepositorySidebarVisible(const QString &key, bool visible)
+static void saveSetting(const QString &key, const QString &name, const QJsonValue &value)
 {
     const QString path = settingsPath(key);
     if (path.isEmpty())
@@ -57,11 +58,29 @@ void saveRepositorySidebarVisible(const QString &key, bool visible)
     }
 
     auto object = readSettings(path);
-    object.insert(QStringLiteral("sidebarVisible"), visible);
+    object.insert(name, value);
     const auto bytes = QJsonDocument(object).toJson();
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         logGitEvent(GitLogEvent::SettingsInvalid);
+}
+
+void saveRepositorySidebarVisible(const QString &key, bool visible)
+{
+    saveSetting(key, QStringLiteral("sidebarVisible"), visible);
+}
+
+QStringList repositoryRefPreference(const QString &key, const QString &name)
+{
+    QStringList result;
+    for (const auto &item : readSettings(settingsPath(key)).value(name).toArray())
+        result << item.toString();
+    return result;
+}
+
+void saveRepositoryRefPreference(const QString &key, const QString &name, const QStringList &values)
+{
+    saveSetting(key, name, QJsonArray::fromStringList(values));
 }
 
 } // namespace gitlane

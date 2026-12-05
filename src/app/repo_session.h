@@ -16,6 +16,12 @@ struct RepoSession
     QString requestedPath;
     bool loading = true;
     bool sidebarVisible = true;
+    QStringList pinnedRefs;
+    QStringList hiddenRefs;
+    bool showingHiddenRefs = false;
+    bool writingRef = false;
+    bool undoingRef = false;
+    QString lastRefChange;
     QString settingsKey;
     WriteTarget writeTarget;
     std::shared_ptr<const core::RepositorySnapshot> snapshot;

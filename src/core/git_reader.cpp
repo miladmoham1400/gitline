@@ -77,7 +77,8 @@ bool readRefs(git_repository *repository, std::vector<RepositoryRef> &refs)
         } else {
             targetId = oidText(git_reference_target(ref.get()));
         }
-        refs.push_back({kind, git_reference_shorthand(ref.get()), std::move(targetId)});
+        refs.push_back({kind, git_reference_shorthand(ref.get()), std::move(targetId),
+                        oidText(git_reference_target(ref.get()))});
     }
     if (result != GIT_ITEROVER)
         return false;
@@ -150,6 +151,17 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     snapshot->commonDirectory = git_repository_commondir(repository.get());
     snapshot->bare = git_repository_is_bare(repository.get());
     return snapshot;
+}
+
+bool validLocalRefName(const std::string &name, bool tag)
+{
+    detail::Libgit2Session lib;
+    if (!lib.initialized || name.empty() || name.front() == '-' || name.find('\0') != std::string::npos
+        || (!tag && name == "HEAD"))
+        return false;
+    int valid = 0;
+    const auto full = (tag ? "refs/tags/" : "refs/heads/") + name;
+    return git_reference_name_is_valid(&valid, full.c_str()) == 0 && valid;
 }
 
 std::string readCommitTemplatePath(const std::string &directory)

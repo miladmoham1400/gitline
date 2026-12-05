@@ -778,6 +778,112 @@ private slots:
         QCOMPARE(destination.readAll(), QByteArray("rename me\n"));
     }
 
+    void managesBranchesAndTagsWithRecovery()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto dir = root.path();
+        auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(root.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(fixtureGit(dir, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "user.name", "Ref Fixture"}));
+        QVERIFY(fixtureGit(dir, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(dir, {"config", "core.autocrlf", "false"}));
+        QVERIFY(fixtureGit(dir, {"config", "tag.gpgSign", "false"}));
+        QVERIFY(put("shared.txt", "main"));
+        QVERIFY(fixtureGit(dir, {"add", "."}));
+        QVERIFY(fixtureGit(dir, {"commit", "-m", "Main"}));
+        QVERIFY(fixtureGit(dir, {"checkout", "-b", "other"}));
+        QVERIFY(put("shared.txt", "other"));
+        QVERIFY(fixtureGit(dir, {"commit", "-am", "Other"}));
+        QVERIFY(fixtureGit(dir, {"checkout", "main"}));
+        QVERIFY(fixtureGit(dir, {"config", "branch.main.remote", "."}));
+        QVERIFY(fixtureGit(dir, {"config", "branch.main.merge", "refs/heads/main"}));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({dir}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        auto waitResult = [&](int count, WriteState state) {
+            QTRY_COMPARE(writes.size(), count);
+            QCOMPARE(writes.last().at(0).value<WriteResult>().state, state);
+            QTRY_VERIFY(view.changesWritable());
+        };
+        view.changeRef("branch", "topic");
+        waitResult(1, WriteState::Succeeded);
+        QTRY_VERIFY(sidebarContains(view, "topic"));
+        view.changeRef("pin", "topic");
+        QVERIFY(sidebarContains(view, QString::fromUtf8("★ topic")));
+        view.changeRef("hide", "topic");
+        QVERIFY(!sidebarContains(view, "topic"));
+        view.toggleHiddenRefs();
+        QVERIFY(sidebarContains(view, "topic"));
+        view.changeRef("hide", "topic");
+
+        view.changeRef("rename", "main", "renamed");
+        waitResult(2, WriteState::Succeeded);
+        QTRY_COMPARE(view.headName(), QString("renamed"));
+        QByteArray config;
+        QVERIFY(fixtureGit(dir, {"config", "--get", "branch.renamed.remote"}, &config));
+        QCOMPARE(config, QByteArray("."));
+        view.undoRefChange();
+        waitResult(3, WriteState::Succeeded);
+        QTRY_COMPARE(view.headName(), QString("main"));
+        QVERIFY(fixtureGit(dir, {"config", "--get", "branch.main.remote"}, &config));
+        QCOMPARE(config, QByteArray("."));
+
+        view.changeRef("deleteBranch", "topic");
+        waitResult(4, WriteState::Succeeded);
+        QTRY_VERIFY(!sidebarContains(view, "topic"));
+        view.undoRefChange();
+        waitResult(5, WriteState::Succeeded);
+        QTRY_VERIFY(sidebarContains(view, "topic"));
+
+        view.changeRef("tag", "light");
+        waitResult(6, WriteState::Succeeded);
+        view.changeRef("tag", "annotated", "annotated", "Release note");
+        waitResult(7, WriteState::Succeeded);
+        QByteArray type;
+        QVERIFY(fixtureGit(dir, {"cat-file", "-t", "refs/tags/light"}, &type));
+        QCOMPARE(type, QByteArray("commit"));
+        QVERIFY(fixtureGit(dir, {"cat-file", "-t", "refs/tags/annotated"}, &type));
+        QCOMPARE(type, QByteArray("tag"));
+        QByteArray tagId;
+        QVERIFY(fixtureGit(dir, {"rev-parse", "refs/tags/annotated"}, &tagId));
+        view.changeRef("deleteTag", "annotated");
+        waitResult(8, WriteState::Succeeded);
+        view.undoRefChange();
+        waitResult(9, WriteState::Succeeded);
+        QByteArray restored;
+        QVERIFY(fixtureGit(dir, {"rev-parse", "refs/tags/annotated"}, &restored));
+        QCOMPARE(restored, tagId);
+
+        QVERIFY(put("shared.txt", "dirty user edit"));
+        view.changeRef("checkout", "other");
+        waitResult(10, WriteState::PartialFailure);
+        QCOMPARE(view.headName(), QString("main"));
+        QFile tracked(root.filePath("shared.txt"));
+        QVERIFY(tracked.open(QIODevice::ReadOnly));
+        QCOMPARE(tracked.readAll(), QByteArray("dirty user edit"));
+        tracked.close();
+        QVERIFY(fixtureGit(dir, {"restore", "--", "shared.txt"}));
+        QVERIFY(put("local.txt", "untracked survives"));
+        view.changeRef("checkout", "other");
+        waitResult(11, WriteState::Succeeded);
+        QTRY_COMPARE(view.headName(), QString("other"));
+        QFile local(root.filePath("local.txt"));
+        QVERIFY(local.open(QIODevice::ReadOnly));
+        QCOMPARE(local.readAll(), QByteArray("untracked survives"));
+        local.close();
+        QVERIFY(local.remove());
+        view.changeRef("checkout", "main");
+        waitResult(12, WriteState::Succeeded);
+        QTRY_COMPARE(view.headName(), QString("main"));
+    }
+
     void detectsGitVersionAndOptionalLfs()
     {
         gitlane::GitProbe probe;
