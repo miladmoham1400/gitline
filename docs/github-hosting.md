@@ -12,7 +12,7 @@ Enter a new local destination and choose **Clone** to use repository metadata fr
 
 ## Transport and packaging
 
-The provider runs asynchronous HTTPS on a dedicated worker. It uses Qt Network with a compatible TLS backend. When the archived Qt SDK cannot negotiate TLS with the host's supported library, GitLane uses the host's curl at `/usr/bin/curl` or `%SystemRoot%\System32\curl.exe`. Install curl and a working OS trust store where needed. Both transports require certificate validation and TLS 1.2 or newer. Credentials reach curl through its standard input. Requests use the GitHub.com API origin and handle pagination without following server-supplied URLs.
+The provider runs asynchronous HTTPS on a dedicated worker. It uses Qt Network with a compatible TLS backend. When the archived Qt SDK cannot negotiate TLS with the host's supported library, GitLane uses the host's curl at `/usr/bin/curl` or `%SystemRoot%\System32\curl.exe`. Install curl and a working OS trust store where needed. Both transports require certificate validation and TLS 1.2 or newer. Credentials reach curl through its standard input. GitHub requests use the GitHub.com API origin and handle pagination without following server-supplied URLs.
 
 QtKeychain 0.15.0 is a pinned static build. Qt Network and D-Bus are already in the Linux package. The package uses the host's desktop credential service and curl. Local Git features work without either service.
 
@@ -21,3 +21,5 @@ QtKeychain 0.15.0 is a pinned static build. Qt Network and D-Bus are already in 
 Run the standard core, Quick, and repository smoke suites from [AGENTS.md](../AGENTS.md). Mock GitHub responses cover permission and authentication failures, rate limits, valid and unsafe pagination, metadata, pull request creation and details, checks, commit statuses, and inline review comments. The Quick fixture verifies the publication confirmation at minimum window size. The following opt-in test checks TLS and a real public GET without credentials or repository writes.
 
     GITLANE_TEST_PUBLIC_GITHUB=1 build/bin/gitlane-core-test githubPublicHttpsSmoke
+
+The shared **Attention** list combines open requests from GitHub and the active GitLab instance. See the [GitLab hosting guide](gitlab-hosting.md).

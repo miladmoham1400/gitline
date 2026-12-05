@@ -25,6 +25,7 @@ class AppViewModel final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QObject *hosting READ hosting CONSTANT)
+    Q_PROPERTY(QObject *gitLabHosting READ gitLabHosting CONSTANT)
     Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QVariantList unstagedFiles READ unstagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QString workingStatusState READ workingStatusState NOTIFY workingStatusChanged)
@@ -88,6 +89,7 @@ class AppViewModel final : public QObject
 
 public:
     QObject *hosting() { return &hosting_; }
+    QObject *gitLabHosting() { return &gitLabHosting_; }
     explicit AppViewModel(QObject *parent = nullptr);
     ~AppViewModel() override;
 
@@ -251,6 +253,7 @@ signals:
 
 private:
     HostingViewModel hosting_;
+    HostingViewModel gitLabHosting_{nullptr, true};
     void loadRepositoryTools(int id);
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;

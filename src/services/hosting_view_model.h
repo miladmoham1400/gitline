@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QThread>
+#include <memory>
 
 class HostingTransport;
 
@@ -12,11 +13,14 @@ class HostingViewModel final : public QObject
     Q_OBJECT
     Q_PROPERTY(QVariantMap state READ state NOTIFY changed)
 public:
-    explicit HostingViewModel(QObject *parent = nullptr);
+    explicit HostingViewModel(QObject *parent = nullptr, bool gitLab = false);
     ~HostingViewModel() override;
     QVariantMap state() const { return state_; }
 
+    Q_INVOKABLE bool configureInstance(const QString &url);
     Q_INVOKABLE void restore();
+    Q_INVOKABLE void loadAttention(const QString &kind, int page);
+    Q_INVOKABLE void openAttention(const QString &repository, int number);
     Q_INVOKABLE void connectToken(const QString &token);
     Q_INVOKABLE void disconnectAccount();
     Q_INVOKABLE void selectRepository(const QString &name);
@@ -41,8 +45,12 @@ private:
     void update(const QString &message = {}, bool busy = false);
     void showPull(const QVariantMap &pull);
     void resetRepository();
+    void resetAttention();
+    void openRepository(const QString &name, int pullNumber);
+    QString credentialKey() const;
 
-    GitHubProvider provider_;
+    const bool gitLab_;
+    std::shared_ptr<const HostingProvider> provider_;
     QThread thread_;
     HostingTransport *transport_ = nullptr;
     QVariantMap state_;

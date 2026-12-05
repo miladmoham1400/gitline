@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start [GL-026](docs/tasks.md#gl-026) on a fresh branch from updated main.
+- Next step — Start [GL-029](docs/tasks.md#gl-029) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -40,7 +40,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-023](docs/tasks.md#gl-023) | DONE |
 | [GL-024](docs/tasks.md#gl-024) | DONE |
 | [GL-025](docs/tasks.md#gl-025) | DONE |
-| [GL-026](docs/tasks.md#gl-026) | TODO |
+| [GL-026](docs/tasks.md#gl-026) | DONE |
 | [GL-027](docs/tasks.md#gl-027) | TODO |
 | [GL-028](docs/tasks.md#gl-028) | TODO |
 | [GL-029](docs/tasks.md#gl-029) | TODO |
@@ -49,8 +49,17 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-032](docs/tasks.md#gl-032) | TODO |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
+| [GL-035](docs/tasks.md#gl-035) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-026 / codex/gl-026
+- Completed — Added hosted and self-managed GitLab, project browsing, merge requests and confirmation, pipeline and commit statuses, read-only discussions, issue links, and clone. The Attention panel combines account-specific GitHub and GitLab pages and routes items back to the provider. Credentials are scoped to a canonical HTTPS instance, including its port and installation path. See the [GitLab hosting guide](docs/gitlab-hosting.md).
+- Verified — Linux Release build, 50 passing Core checks, 46 passing Qt Quick checks, application and repository smoke. The standalone HTTPS fixture verified authenticated list, create, and detail requests on a self-hosted route, rejection of an untrusted certificate and a mismatched hostname, refusal of redirects, and origin and path isolation. It used a synthetic token and no production writes. The optional public GitHub smoke hit its unauthenticated rate limit, while mocked GitHub regressions passed. Windows and macOS hosting were not verified locally.
+- Packaging — The AppImage passed startup and repository smoke on SDK-free Ubuntu 24.04 with Git 2.43.0. Download size is 23,521,784 bytes, up 28,672 bytes from GL-025. Extracted size is 62,158,082 bytes. Both remain below the release caps. The test artifact remains in `build/gl026/package/`.
+- Next step — Start GL-029 for rebase conflict previews and the recovery timeline. Review-comment publishing is scheduled separately as GL-035 after v1.1.
+
+## Previous GL-025 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-025 / codex/gl-025
 - Completed — Added an asynchronous hosting provider and the GitHub panel for PAT sign-in, paged pull requests, explicit creation confirmation, checks, legacy statuses, read-only review comments, issue links, and clone through the Git queue. The [GitHub hosting guide](docs/github-hosting.md) records token permissions, secure storage, and the system curl fallback for incompatible Qt TLS backends.

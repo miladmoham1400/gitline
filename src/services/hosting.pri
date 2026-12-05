@@ -15,3 +15,5 @@ win32 {
 }
 HEADERS += $$PWD/hosting_provider.h $$PWD/hosting_transport.h $$PWD/hosting_view_model.h
 SOURCES += $$PWD/hosting_provider.cpp $$PWD/hosting_transport.cpp $$PWD/hosting_view_model.cpp
+HEADERS += $$PWD/gitlab_provider.h
+SOURCES += $$PWD/gitlab_provider.cpp

@@ -82,7 +82,7 @@ Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce
 Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
 Use the [write operation contract](docs/write-queue.md) and [recovery requirements](docs/recovery.md) when adding a Git mutation.
 Use the [staging workflow](docs/staging.md) to verify whole-file staging, templates, hooks, and commits.
-Use the [GitHub hosting guide](docs/github-hosting.md) for credential, network, and provider verification.
+Use the [GitHub hosting guide](docs/github-hosting.md) and [GitLab hosting guide](docs/gitlab-hosting.md) for credential, network, and provider verification.
 Use the [patch review workflow](docs/patches.md) for whole-file and partial changes.
 Use the [history operations workflow](docs/history-operations.md) for protected merge, cherry-pick, revert, reset, and range comparisons.
 Use the [conflict editor workflow](docs/conflict-editor.md) for staging resolutions and continuing or aborting operations.

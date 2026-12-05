@@ -235,7 +235,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-025](#gl-025)
 - Scope — Support hosted and self-hosted GitLab, merge requests and status, issue linking, provider-driven cloning, and read-only review comments. Build the shared attention list across supported providers.
-- Acceptance — Test a self-hosted endpoint and TLS errors. List, create, and view merge requests in the app. Keep review comments read-only in v1.0. Schedule writing review comments as a separate task after v1.1.
+- Acceptance — Test a self-hosted endpoint and TLS errors. List, create, and view merge requests in the app. Keep review comments read-only in v1.0. Schedule review-comment writing under [GL-035](#gl-035) after v1.1.
 
 ## M8 · Additional Capabilities
 
@@ -307,4 +307,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Scope — Generate commit messages from staged diffs, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
 - Acceptance — Test with a local model while offline. Apply suggestions in the UI only after user acceptance. Cover errors, cancellation, and large payloads. If a later task introduces AI-powered review comments, generation and publication must be separate operations. Test that publication to GitHub or any other remote requires explicit user approval for the comment and that generation, retries, or background processing cannot publish it automatically.
 
-The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic or syntax-aware diff, and Vim navigation. Revisit opt-in crash reporting after v1.0. Review-comment writing follows v1.1 and requires its own implementation task. Linux deb and rpm packages follow the initial Linux formats. Before starting a feature, create a numbered task with acceptance criteria and dependencies.
+## After v1.1
+
+### GL-035
+
+**Add explicit publishing for hosting review comments**
+
+- Prerequisites — [GL-026](#gl-026) and a published v1.1 release.
+- Scope — Add manual drafting and publishing of GitHub and GitLab review comments. Preserve the existing read-only experience before this milestone. Keep drafts and transmission separate.
+- Acceptance — Verify that each publication requires explicit user approval for the exact provider, repository, request, location, and text. Verify that navigation, generation, retries, and background operations cannot publish a draft.
+
+The product backlog includes an embedded terminal, stacked branches and PRs, Bitbucket and Azure DevOps, script hooks, AI agent session tracking, semantic or syntax-aware diff, and Vim navigation. Revisit opt-in crash reporting after v1.0. Linux deb and rpm packages follow the initial Linux formats. Before starting a feature, create a numbered task with acceptance criteria and dependencies.
