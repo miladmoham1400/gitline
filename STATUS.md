@@ -3,11 +3,11 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-015](docs/tasks.md#gl-015)
-- Current owner — Milad
-- Working branch — codex/gl-015
-- Next step — Implement and verify branch and tag management.
-- Recorded blocker — None
+- Active task — None
+- Current owner — None
+- Working branch — main
+- Next step — Create the GL-016 branch from updated main when taking the next turn.
+- Recorded blocker — GitHub Actions runners are blocked by the account billing or spending limit. Restore Actions access and rerun GL-015 for Windows and macOS verification.
 
 ## Task Status
 
@@ -29,7 +29,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-012](docs/tasks.md#gl-012) | DONE |
 | [GL-013](docs/tasks.md#gl-013) | DONE |
 | [GL-014](docs/tasks.md#gl-014) | DONE |
-| [GL-015](docs/tasks.md#gl-015) | IN_PROGRESS |
+| [GL-015](docs/tasks.md#gl-015) | DONE |
 | [GL-016](docs/tasks.md#gl-016) | TODO |
 | [GL-017](docs/tasks.md#gl-017) | TODO |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-015 / codex/gl-015
+- Completed — Added local branch creation, rename, safe deletion, and switching, worktree-local pinning and hiding, and lightweight and annotated tag management. Ref writes use the queue, guard stale targets, and support journal undo. Branch recovery also restores local branch configuration and rejects ref changes that would affect another worktree's checked-out branch.
+- Verified locally — Real Git fixtures covered clean checkout, refusal of overlapping dirty edits, preservation of a compatible untracked file, branch rename and HEAD/config restoration, branch deletion undo, exact annotated tag object recovery, and refusal to undo a branch checked out in another worktree. The minimum-size keyboard test created a branch through the sidebar. Local Linux passed 24 Core checks, 18 Qt Quick checks, repository smoke, and the 10,000-file refresh benchmark. AppImage startup passed at 23,140,856 download bytes and 61,153,688 extracted bytes.
+- CI availability — [Run 47500661442](https://github.com/miladmoham1400/gitline/actions/runs/47500661442) did not start any job. GitHub reported failed account payments or the spending limit. GL-015's task acceptance was verified locally and main has no required status checks. Windows and macOS verification remains pending until billing access is restored.
+- Next step — Start [GL-016](docs/tasks.md#gl-016) from updated main on its own branch. The [branch and tag workflow](docs/refs.md) documents the UI and recovery limits.
+
+## Previous GL-014 Handoff
 
 - Date / owner / task / branch — 2026-12-04 / Milad / GL-014 / codex/gl-014
 - Completed — Added review and whole-file, hunk, and line selection for stage, unstage, and discard in Changes. Git applies tracked index changes with cached patches and guards previews against stale file or index state. Discard requires a review and uses the existing recovery journal.
