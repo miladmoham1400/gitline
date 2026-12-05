@@ -12,6 +12,18 @@ On Windows x64, use the Qt 5.14.2 MSVC SDK and Visual Studio 2022 x64 Native Too
 
 The Windows installer is per-user. The portable ZIP runs without an installer. Both use dynamically loaded runtime libraries and include the same app payload and notices.
 
+## Candidate verification
+
+| Artifact | Download bytes | Installed or extracted bytes | Verification |
+| --- | ---: | ---: | --- |
+| `GitLane-0.1.0-linux-x86_64.AppImage` | 23,194,104 | 61,333,242 | Launch and repository smoke passed in isolated Ubuntu Base 24.04.5 x86_64 userspace without the Qt or libgit2 SDK. Tested offscreen and under Xvfb/xcb with extract-and-run. |
+| Windows x64 NSIS installer | Pending | Pending | NSIS script compiled on Linux with a fixture payload. Build the actual installer and verify it on Windows. |
+| Windows x64 portable ZIP | Pending | Pending | Build the Windows ZIP and verify the extracted app on Windows. |
+
+The local Linux candidate and reports are under `build/gl017/package/`. The AppImage SHA-256 is `2a0c337e221008335053ddff3fc270f8f95c151ec192fb4148edfaf20d070bb0`.
+
+[GitHub Actions run 47504995967](https://github.com/miladmoham1400/gitline/actions/runs/47504995967) did not start the Windows job. GitHub reported unsuccessful account payments or a spending limit. Restore Actions access or use a clean Windows x64 environment and run the Windows packaging and verification steps above.
+
 ## Release gate
 
 - Verify the three packaged artifacts against the same source revision, record the size report and SHA-256 for each, and check that all contain the required notices.

@@ -6,8 +6,8 @@ Planning last updated on 2026-12-05.
 - Active task — [GL-017](docs/tasks.md#gl-017)
 - Current owner — Milad
 - Working branch — codex/gl-017
-- Next step — Prepare release packages and verify launch and repository opening on clean systems.
-- Recorded blocker — GitHub Actions runners are blocked by account billing or the spending limit. Restore Actions access and rerun GL-015 and GL-016 for Windows and macOS verification.
+- Next step — Restore GitHub Actions access or provision a clean Windows x64 build and test environment. Build and verify both Windows packages, then complete the v0.1 release gate.
+- Recorded blocker — GitHub Actions reports unsuccessful account payments or a spending limit and did not start the Windows packaging job. No independent Windows x64 test environment was available.
 
 ## Task Status
 
@@ -31,7 +31,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | DONE |
 | [GL-016](docs/tasks.md#gl-016) | DONE |
-| [GL-017](docs/tasks.md#gl-017) | IN_PROGRESS |
+| [GL-017](docs/tasks.md#gl-017) | BLOCKED |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
 | [GL-019](docs/tasks.md#gl-019) | TODO |
 | [GL-020](docs/tasks.md#gl-020) | TODO |
@@ -50,6 +50,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-017 / codex/gl-017
+- Completed — Added v0.1.0 version metadata, Linux and Windows license collection, Windows NSIS and portable ZIP packaging and smoke scripts, and the [release checklist and measurements](docs/release-v0.1.md).
+- Verified locally — Linux Release build, 26 Core checks, 19 Qt Quick checks, and AppImage launch and repository opening in isolated Ubuntu Base 24.04.5 userspace without the SDK, using offscreen and Xvfb/xcb. The AppImage is in `build/gl017/package/`. NSIS compiled against a fixture payload on Linux.
+- Blocker — [Run 47504995967](https://github.com/miladmoham1400/gitline/actions/runs/47504995967) could not start runners. Windows artifacts, installed and extracted sizes, and clean Windows smoke results are pending. The tag and release are pending.
+- Next step — Restore Actions or use a clean Windows x64 environment. Build and test both Windows artifacts from the same source revision as the Linux AppImage, record their sizes and hashes, then merge and publish the verified release. Review the existing same-name Git client before public distribution.
+
+## Previous GL-016 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-016 / codex/gl-016
 - Completed — Added clone, remote-tracking fetch, fast-forward-only pull, branch push, explicit expected-OID force-push leases, progress, and sanitized remote errors. Git uses configured authentication and writes through the queue. The Remote panel explains why local undo cannot reverse a remote publication.
