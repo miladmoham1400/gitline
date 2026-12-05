@@ -11,6 +11,8 @@ Rectangle {
     property var repositoryTabs: []
     property var sidebarRows: []
     property var historyController
+    property bool showingConflicts: false
+    onActiveRepositoryChanged: showingConflicts = false
     property var remoteInfo: ({})
     property bool remotePanelOpen: false
     property var getRemoteLease
@@ -329,15 +331,24 @@ Rectangle {
                 ShellButton {
                     theme: theme
                     label: qsTr("History")
-                    selected: !shell.showingChanges
-                    onTriggered: shell.showingChanges = false
+                    selected: !shell.showingChanges && !shell.showingConflicts
+                    onTriggered: { shell.showingConflicts = false; shell.showingChanges = false }
                 }
                 ShellButton {
                     theme: theme
                     objectName: "showWorkingChanges"
                     label: qsTr("Changes")
-                    selected: shell.showingChanges
-                    onTriggered: shell.showingChanges = true
+                    selected: shell.showingChanges && !shell.showingConflicts
+                    onTriggered: { shell.showingConflicts = false; shell.showingChanges = true }
+                }
+                ShellButton {
+                    theme: theme
+                    objectName: "showConflicts"
+                    visible: !!shell.historyController && (shell.historyController.conflictPaths.length > 0
+                        || !!shell.historyController.conflictOperation || shell.showingConflicts)
+                    label: qsTr("Conflicts (%1)").arg(shell.historyController ? shell.historyController.conflictPaths.length : 0)
+                    selected: shell.showingConflicts
+                    onTriggered: shell.showingConflicts = true
                 }
             }
 
@@ -346,7 +357,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.topMargin: 44
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
-                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges
+                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges && !shell.showingConflicts
                 theme: theme
                 staged: shell.stagedFiles
                 unstaged: shell.unstagedFiles
@@ -365,6 +376,11 @@ Rectangle {
                 onStageRequested: shell.stageRequested(path)
                 onUnstageRequested: shell.unstageRequested(path)
                 onCommitRequested: shell.commitRequested()
+                operationInProgress: shell.operationName.length > 0
+                onConflictRequested: if (shell.historyController) {
+                    shell.showingConflicts = true
+                    shell.historyController.openConflict(path)
+                }
                 patchDetails: shell.patchDetails
                 discardCanUndo: shell.discardCanUndo
                 onPatchRequested: shell.patchRequested(path, staged, discard)
@@ -373,12 +389,23 @@ Rectangle {
                 onDiscardUndoRequested: shell.discardUndoRequested()
             }
 
+            ConflictEditor {
+                objectName: "conflictEditor"
+                anchors.fill: parent
+                anchors.topMargin: 44
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.showingConflicts && shell.repositoryPath !== ""
+                theme: theme
+                controller: shell.historyController
+                onClosed: shell.showingConflicts = false
+            }
+
             HistoryPage {
                 id: historyPage
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
                 anchors.topMargin: 44
-                visible: !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
+                visible: !shell.showingConflicts && !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
                     && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
                 historyController: shell.historyController
@@ -412,7 +439,7 @@ Rectangle {
 
             Column {
                 anchors.centerIn: parent
-                visible: !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
+                visible: !shell.showingConflicts && !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
                 anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
                 width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap

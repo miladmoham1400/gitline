@@ -97,8 +97,8 @@ public:
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
         if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
-            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history)
-            || (plan.history && !plan.requiresRecovery)
+            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish)
+            || ((plan.history || plan.conflict || plan.conflictFinish) && !plan.requiresRecovery)
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
             })) {
@@ -253,6 +253,14 @@ private:
                 deliver(job.target, {job.id, WriteState::HistoryPreflight});
                 continue;
             }
+            if (job.plan.conflictFinish && !prepareConflictFinish(job.target, lane.current.plan)) {
+                deliver(job.target, {job.id, WriteState::HistoryPreflight});
+                continue;
+            }
+            if (job.plan.conflict && !prepareConflictWrite(job.target, lane.current.plan)) {
+                deliver(job.target, {job.id, WriteState::StalePatch});
+                continue;
+            }
             unsigned scopes = 0;
             for (const auto &step : job.plan.steps)
                 scopes |= step.scopes;
@@ -269,13 +277,27 @@ private:
                 deliver(job.target, {job.id, WriteState::StalePatch, 0, -1, 0, job.journal});
                 continue;
             }
-            if (job.plan.history) {
+            if (job.plan.history || job.plan.conflictFinish) {
                 auto verified = job.plan;
-                if (!prepareHistoryWrite(job.target, job.executable, verified)
+                const bool valid = job.plan.history ? prepareHistoryWrite(job.target, job.executable, verified)
+                                                    : prepareConflictFinish(job.target, verified);
+                if (!valid
                     || verified.recovery.paths != job.plan.recovery.paths
                     || verified.recovery.refs != job.plan.recovery.refs
                     || !matchesHead(job.target, job.plan.expectedHead)) {
                     deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});
+                    continue;
+                }
+            }
+            if (job.plan.conflict) {
+                if (!prepareConflictWrite(job.target, lane.current.plan)) {
+                    deliver(job.target, {job.id, WriteState::StalePatch});
+                    continue;
+                }
+                lane.affected = Worktree;
+                if (!writeConflictFiles(job.target, job.plan)) {
+                    recovery.seal(job.journal);
+                    deliver(job.target, {job.id, WriteState::PartialFailure, 0, -1, lane.affected, job.journal});
                     continue;
                 }
             }

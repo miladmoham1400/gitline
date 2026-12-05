@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_recovery.h"
+#include "git_conflict.h"
 #include "git_history.h"
 #include "git_patch.h"
 #include "git_cli.h"
@@ -65,6 +66,8 @@ struct WritePlan
     QString cloneDestination;
     bool explicitLease = false;
     std::optional<HistoryRequest> history = std::nullopt;
+    std::optional<ConflictResolution> conflict = std::nullopt;
+    std::optional<ConflictFinish> conflictFinish = std::nullopt;
 };
 
 struct WritePreview

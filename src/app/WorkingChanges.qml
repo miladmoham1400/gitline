@@ -23,6 +23,8 @@ Rectangle {
     signal commitRequested()
     property var patchDetails: ({})
     property bool discardCanUndo: false
+    signal conflictRequested(string path)
+    property bool operationInProgress: false
     signal patchRequested(string path, bool staged, bool discard)
     signal patchClosed()
     signal patchApplied(int level, int hunk, var lines)
@@ -111,17 +113,19 @@ Rectangle {
                             ShellButton {
                                 theme: changes.theme
                                 objectName: section.stagingArea ? "reviewStagedButton" : "reviewUnstagedButton"
-                                label: qsTr("Review")
+                                label: modelData.kind === "!" ? qsTr("Resolve") : qsTr("Review")
                                 enabled: changes.writable
                                 Accessible.name: qsTr("Review %1").arg(modelData.path)
                                 onTriggered: {
                                     changes.forceActiveFocus()
-                                    changes.patchRequested(modelData.path, section.stagingArea, false)
+                                    if (modelData.kind === "!") changes.conflictRequested(modelData.path)
+                                    else changes.patchRequested(modelData.path, section.stagingArea, false)
                                 }
                             }
                             ShellButton {
                                 theme: changes.theme
                                 objectName: section.stagingArea ? "unstageFileButton" : "stageFileButton"
+                                visible: modelData.kind !== "!"
                                 label: section.stagingArea ? qsTr("Unstage") : qsTr("Stage")
                                 enabled: changes.writable
                                 Accessible.name: section.stagingArea ? qsTr("Unstage %1").arg(modelData.path)
@@ -238,7 +242,7 @@ Rectangle {
                     objectName: "commitChangesButton"
                     theme: changes.theme
                     label: changes.amending ? qsTr("Amend commit") : qsTr("Commit staged files")
-                    enabled: changes.writable && changes.draft.trim().length > 0
+                    enabled: changes.writable && !changes.operationInProgress && changes.draft.trim().length > 0
                         && (changes.amending ? changes.amendAvailable : changes.staged.length > 0)
                     onTriggered: changes.commitRequested()
                 }

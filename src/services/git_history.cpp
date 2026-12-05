@@ -160,6 +160,65 @@ bool addMergePaths(git_repository *repo, git_commit *head, git_commit *source,
 
 } // namespace
 
+bool prepareConflictFinish(const WriteTarget &target, WritePlan &plan)
+{
+    if (!plan.expectedHead || target.bare)
+        return false;
+    const auto &request = *plan.conflictFinish;
+    const QDir gitDir(target.gitDirectory);
+    if (QFileInfo::exists(gitDir.filePath("sequencer")) || QFileInfo::exists(gitDir.filePath("MERGE_AUTOSTASH")))
+        return false;
+
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!lib.initialized || git_repository_open(&raw, target.directory.toUtf8().constData()) != 0)
+        return false;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+    const auto state = git_repository_state(repo.get());
+    if (!((request.operation == "merge" && state == GIT_REPOSITORY_STATE_MERGE)
+        || (request.operation == "cherry-pick" && state == GIT_REPOSITORY_STATE_CHERRYPICK)
+        || (request.operation == "revert" && state == GIT_REPOSITORY_STATE_REVERT)))
+        return false;
+    git_index *rawIndex = nullptr;
+    if (git_repository_index(&rawIndex, repo.get()) != 0)
+        return false;
+    const std::unique_ptr<git_index, decltype(&git_index_free)> index(rawIndex, git_index_free);
+    if (git_index_read(index.get(), 1) != 0 || (!request.abort && git_index_has_conflicts(index.get())))
+        return false;
+
+    unsigned scopes = Head | Index;
+    if (!plan.expectedHead->branch.isEmpty()) {
+        const auto ref = "refs/heads/" + plan.expectedHead->branch;
+        plan.recovery.refs = QStringList{ref};
+        plan.recovery.expectedRefs.insert(ref, plan.expectedHead->id);
+        scopes |= Refs;
+    }
+    plan.recovery.historyState = true;
+    if (request.abort) {
+        const auto current = commitAt(repo.get(), plan.expectedHead->id);
+        git_oid original{};
+        const auto revision = request.operation == "merge" ? "ORIG_HEAD" : "HEAD";
+        if (!current || git_reference_name_to_id(&original, repo.get(), revision) != 0)
+            return false;
+        const auto orig = commitAt(repo.get(), QString::fromStdString(core::detail::oidText(&original)));
+        const auto before = treeAt(current.get());
+        const auto after = treeAt(orig.get());
+        QSet<QString> paths;
+        if (!before || !after || !addResetPaths(repo.get(), before.get(), paths)
+            || !addResetPaths(repo.get(), after.get(), paths)
+            || !fitsRecoveryBudget(target, repo.get(), paths, {after.get()}))
+            return false;
+        plan.recovery.paths = paths.values();
+        plan.recovery.paths.sort(Qt::CaseSensitive);
+        if (!paths.isEmpty())
+            scopes |= Worktree;
+    }
+    plan.steps = {{{"-c", "core.editor=true", "-c", "rerere.enabled=false", "-c", "submodule.recurse=false",
+                   "-c", "protocol.allow=never", request.operation, request.abort ? "--abort" : "--continue"},
+                   scopes, {}}};
+    return true;
+}
+
 bool prepareHistoryWrite(const WriteTarget &target, const QString &executable, WritePlan &plan)
 {
     if (!plan.history || !plan.expectedHead || target.bare)

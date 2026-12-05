@@ -16,6 +16,7 @@
         <file>StagingPreview.qml</file>
         <file>WorkingChanges.qml</file>
         <file>PatchReview.qml</file>
+        <file>ConflictEditor.qml</file>
         <file>brand-mark.png</file>
     </qresource>
 </RCC>

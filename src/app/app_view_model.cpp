@@ -239,6 +239,7 @@ void AppViewModel::openRepository(const QString &path)
     session.requestedPath = absolute;
     sessions_.push_back(std::move(session));
     activeId_ = id;
+    emit conflictChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -300,6 +301,7 @@ void AppViewModel::activateRepository(int id)
     if (id == activeId_ || findSession(sessions_, id) == sessions_.end())
         return;
     activeId_ = id;
+    emit conflictChanged();
     emit patchChanged();
     emit commitDraftChanged();
     emit workingStatusChanged();
@@ -330,6 +332,7 @@ void AppViewModel::closeRepository(int id)
     emit tabsChanged();
     emit startupChanged();
     if (active) {
+        emit conflictChanged();
         emit patchChanged();
         emit commitDraftChanged();
         emit workingStatusChanged();
@@ -527,7 +530,7 @@ void AppViewModel::submitCommit()
     if (!changesWritable() || (amending() && !amendAvailable()))
         return;
     const auto &snapshot = *activeSession()->snapshot;
-    if (!amending() && stagedFiles().isEmpty())
+    if (snapshot.operation != core::RepositoryOperation::None || (!amending() && stagedFiles().isEmpty()))
         return;
     const auto message = commitDraft().toUtf8();
     if (message.trimmed().isEmpty() || message.size() > messageLimit || message.contains('\0')) {
@@ -894,6 +897,134 @@ void AppViewModel::changeRef(const QString &action, const QString &name, const Q
     session->writingRef = true;
 }
 
+QStringList AppViewModel::conflictPaths() const
+{
+    const auto *session = activeSession();
+    QStringList paths;
+    if (session && session->snapshot && session->snapshot->status)
+        for (const auto &[path, state] : session->snapshot->status->files)
+            if ((state.staged | state.unstaged) & core::Conflicted)
+                paths << QString::fromUtf8(path.c_str());
+    return paths;
+}
+
+QVariantMap AppViewModel::conflictDetails() const
+{
+    const auto *session = activeSession();
+    return session && session->conflict ? session->conflict->view() : QVariantMap{};
+}
+
+bool AppViewModel::conflictPending() const
+{
+    const auto *session = activeSession();
+    return session && session->conflictPending;
+}
+
+QString AppViewModel::conflictOperation() const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot)
+        return {};
+    switch (session->snapshot->operation) {
+    case core::RepositoryOperation::Merge: return "merge";
+    case core::RepositoryOperation::CherryPick: return "cherry-pick";
+    case core::RepositoryOperation::Revert: return "revert";
+    default: return {};
+    }
+}
+
+void AppViewModel::openConflict(const QString &path)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !conflictPaths().contains(path))
+        return;
+    const auto id = session->id;
+    const auto revision = ++session->conflictRequest;
+    session->conflictPending = true;
+    session->conflict.reset();
+    emit conflictChanged();
+    QMetaObject::invokeMethod(worker_, [this, id, revision, path, target = session->writeTarget, git = writeGitExecutable_] {
+        auto preview = std::make_shared<const ConflictPreview>(readConflict(target, path, git));
+        QMetaObject::invokeMethod(this, [this, id, revision, preview] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->conflictRequest != revision)
+                return;
+            session->conflictPending = false;
+            session->conflict = preview;
+            if (id == activeId_)
+                emit conflictChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+namespace {
+std::optional<QByteArray> assembleConflict(const ConflictPreview &preview, const QVariantList &choices)
+{
+    if (!preview.text || choices.size() != preview.hunks.size())
+        return std::nullopt;
+    QByteArray bytes;
+    for (int i = 0; i < choices.size(); ++i) {
+        const auto choice = choices.at(i).toInt();
+        const auto &hunk = preview.hunks.at(i);
+        if (choice < 1 || choice > 3)
+            return std::nullopt;
+        bytes += hunk.prefix;
+        if (choice & 1)
+            bytes += hunk.alternatives[1];
+        if (choice & 2)
+            bytes += hunk.alternatives[2];
+    }
+    return bytes + preview.suffix;
+}
+} // namespace
+
+QString AppViewModel::conflictDraft(const QVariantList &choices) const
+{
+    const auto *session = activeSession();
+    if (!session || !session->conflict)
+        return {};
+    const auto draft = assembleConflict(*session->conflict, choices);
+    return draft ? QString::fromUtf8(*draft) : QString{};
+}
+
+void AppViewModel::resolveConflict(int side, const QVariantList &choices, const QString &edited,
+                                   bool manual, const QString &destination)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (!changesWritable() || session == sessions_.end() || !session->conflict
+        || session->conflict->fingerprint.isEmpty()
+        || !conflictPaths().contains(session->conflict->path))
+        return;
+    const auto &preview = *session->conflict;
+    ConflictResolution resolution{preview.path, preview.fingerprint, destination, {}, side};
+    if (side == -1) {
+        const auto bytes = manual ? std::optional<QByteArray>(edited.toUtf8()) : assembleConflict(preview, choices);
+        if (!preview.text || !bytes)
+            return;
+        resolution.bytes = *bytes;
+    } else if (side != 1 && side != 2) {
+        return;
+    }
+    WritePlan plan;
+    plan.summary = tr("Stage conflict resolution");
+    plan.expectedHead = expectedHead(*session->snapshot);
+    plan.conflict = std::move(resolution);
+    submitChangesPlan(plan, false);
+}
+
+void AppViewModel::finishConflictOperation(bool abort)
+{
+    auto session = findSession(sessions_, activeId_);
+    const auto operation = conflictOperation();
+    if (!changesWritable() || operation.isEmpty() || (!abort && !conflictPaths().isEmpty()))
+        return;
+    WritePlan plan;
+    plan.summary = abort ? tr("Abort Git operation") : tr("Continue Git operation");
+    plan.expectedHead = expectedHead(*session->snapshot);
+    plan.conflictFinish = ConflictFinish{operation, abort};
+    submitChangesPlan(plan, false);
+}
+
 QVariantMap AppViewModel::historyHead() const
 {
     const auto *session = activeSession();
@@ -977,7 +1108,8 @@ void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
 {
     auto session = findSession(sessions_, activeId_);
     session->writingRef = session->undoingRef = false;
-    session->writingHistory = plan.history.has_value();
+    session->writingConflict = plan.conflict.has_value() || plan.conflictFinish.has_value();
+    session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value();
     session->undoingHistory = false;
     session->writingCommit = commit;
     session->writingDiscard = discard;
@@ -1001,9 +1133,10 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     const bool isRemote = result.id == remoteJob_;
     session->changesWrite = 0;
     const bool history = session->writingHistory;
+    const bool conflict = std::exchange(session->writingConflict, false);
     session->awaitingWriteRefresh = result.affectedScopes
         & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u) | (history ? Head | Refs : 0u));
-    if (history && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
+    if ((history || conflict) && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
         session->lastHistoryChange = result.recoveryId;
     if (success && session->undoingHistory)
         session->lastHistoryChange.clear();
@@ -1020,11 +1153,17 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->lastDiscard.clear();
     session->writeError = !success;
     if (success) {
+        if (conflict) {
+            ++session->conflictRequest;
+            session->conflictPending = false;
+            session->conflict.reset();
+        }
         session->writeFeedback = session->writingCommit ? tr("Commit saved.")
             : session->writingDiscard ? tr("Changes discarded.")
             : session->undoingDiscard ? tr("Discard undone.")
             : session->writingRef ? tr("Repository refs updated.")
             : historyUndo ? tr("History operation undone.")
+            : conflict ? tr("Conflict action completed.")
             : history ? tr("History operation completed.") : QString{};
         if (session->writingCommit) {
             if (session->writingAmend)
@@ -1038,6 +1177,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         }
     } else if (result.state == WriteState::RecoveryRequired) {
         session->writeFeedback = tr("The operation stopped because GitLane could not prepare recovery.");
+    } else if (result.state == WriteState::StalePatch && conflict) {
+        session->writeFeedback = tr("The conflict changed. Reopen it before staging.");
     } else if (result.state == WriteState::StalePatch) {
         session->writeFeedback = tr("The file or index changed. Review the latest diff and try again.");
     } else if (result.state == WriteState::RecoveryConflict) {
@@ -1049,6 +1190,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->writeError = false;
     } else if (result.state == WriteState::HistoryPreflight) {
         session->writeFeedback = tr("History operation stopped. Check for local edits, an active Git operation, a moved source, or unsupported paths.");
+    } else if (conflict && !history) {
+        session->writeFeedback = tr("Could not stage the conflict. Review the working files and use Undo history if needed.");
     } else if (history) {
         session->writeFeedback = result.state == WriteState::PartialFailure
             ? tr("Git did not finish. Check for conflicts or a pending Git operation. Use Undo history to restore the previous state.")
@@ -1063,6 +1206,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
             : tr("Git could not update the staging area.");
     }
     if (session->id == activeId_) {
+        if (conflict)
+            emit conflictChanged();
         emit commitDraftChanged();
         emit workingStatusChanged();
         if (success && session->writingCommit)
@@ -1233,6 +1378,7 @@ QString AppViewModel::operationName() const
     case core::RepositoryOperation::Merge: return tr("Merge in progress");
     case core::RepositoryOperation::Rebase: return tr("Rebase in progress");
     case core::RepositoryOperation::CherryPick: return tr("Cherry-pick in progress");
+    case core::RepositoryOperation::Revert: return tr("Revert in progress");
     case core::RepositoryOperation::Other: return tr("Git operation in progress");
     case core::RepositoryOperation::None: return {};
     }
