@@ -153,11 +153,11 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 ### GL-017
 
-**Package and release v0.1**
+**Package and verify the Linux v0.1 candidate**
 
 - Prerequisite — [GL-016](#gl-016)
-- Scope — Build Linux x86_64 AppImage and Windows x64 NSIS and portable ZIP packages, smoke-test installation and repository opening, and publish v0.1.
-- Acceptance — Install and launch the packages on clean systems. Document Git requirements, download and installed sizes, undo limits, and release changes. Record the tag and release artifacts.
+- Scope — Build the Linux x86_64 AppImage and prepare Windows packaging scripts. Defer Windows package builds, clean-machine verification, and complete v0.1 publication to GL-034.
+- Acceptance — Launch the AppImage and open fixture repositories in a clean Linux environment. Record the candidate revision, artifact hash, download and extracted sizes, Git requirements, undo limits, and release notes.
 
 ## M4 · History and Conflicts
 
@@ -213,11 +213,11 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 ### GL-024
 
-**Package and release v0.5**
+**Package and verify the Linux v0.5 candidate**
 
 - Prerequisite — [GL-023](#gl-023)
-- Scope — Test everyday workflows, build the same platform and package matrix as v0.1, repeat measurements, and publish v0.5.
-- Acceptance — Record smoke test results and package size changes from v0.1. Make the release and known issues available.
+- Scope — Test everyday workflows, build and verify the Linux x86_64 AppImage, and prepare the release notes. Defer Windows packages and complete publication to GL-034.
+- Acceptance — Record smoke test results, size changes from the Linux v0.1 candidate, the candidate revision and hash, and known issues.
 
 ## M6 · GitHub and GitLab
 
@@ -273,11 +273,19 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Scope — Review onboarding, keyboard navigation and focus, screen readers, contrast, HiDPI, and empty and error states.
 - Acceptance — Verify main flows on target platforms and record findings and screenshots. Update README with a demo GIF highlighting at least three differentiators. Add a short user guide and CONTRIBUTING with an architecture summary.
 
+### GL-034
+
+**Verify Windows milestone packages and publish v0.1 and v0.5**
+
+- Prerequisites — [GL-017](#gl-017), [GL-024](#gl-024), and [GL-032](#gl-032)
+- Scope — At the end of feature development, build Windows x64 NSIS and portable ZIP packages for the recorded v0.1 and v0.5 candidate revisions. Use the corresponding verified Linux AppImage for each milestone.
+- Acceptance — For each milestone, install the NSIS package and extract the ZIP on clean Windows x64 without development SDKs. Launch both forms, verify repository opening, and confirm uninstall preserves unrelated files. Record hashes, download and installed or extracted sizes, and runtime notices. Compare both milestones against the packaging budgets and document the size changes. Review naming and distribution requirements before public distribution. Tag and publish each complete milestone with its verified artifacts, notes, and checksum manifest.
+
 ### GL-033
 
 **Build and publish v1.0**
 
-- Prerequisite — [GL-032](#gl-032)
+- Prerequisite — [GL-034](#gl-034)
 - Scope — Produce a Windows x64 NSIS installer and portable ZIP, a signed and notarized macOS x86_64 DMG for Apple Silicon with Rosetta 2, and Linux x86_64 AppImage and Flatpak. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
 - Acceptance — Smoke-test the actual packages on clean machines, including the macOS DMG on Apple Silicon with Rosetta 2, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
 

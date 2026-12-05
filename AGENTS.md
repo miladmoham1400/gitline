@@ -81,6 +81,7 @@ Use the [staging workflow](docs/staging.md) to verify whole-file staging, templa
 Use the [patch review workflow](docs/patches.md) for whole-file and partial changes.
 Use the [branch and tag workflow](docs/refs.md) to verify ref management and recovery.
 Use the [remote workflow](docs/remotes.md) to verify remote operations and force-push leases.
+Use the [v0.1 packaging workflow](docs/release-v0.1.md) to build and verify releases.
 
 ## Graphify (optional)
 
