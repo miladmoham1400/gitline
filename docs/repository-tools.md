@@ -1,0 +1,15 @@
+# Repository tools
+
+Open **Repository tools** from the repository toolbar. The **Worktrees** and **Submodules** sections in the refs sidebar open existing checkouts as tabs. Refresh the tools panel to incorporate actions performed outside GitLane.
+
+| Tool | Workflow | Safety and recovery |
+| --- | --- | --- |
+| Stash | Save tracked changes, optionally include untracked files, and choose a stash to apply, pop, or drop. Enable **Restore index** to restore staging on apply or pop. Drop requires confirmation. | GitLane verifies the selected stash identity, journals the affected paths and index, and preserves the exact stash reflog and its objects. A conflicted pop keeps the stash. Use **Conflicts** to stage resolutions or **Recovery** to restore the previous state. |
+| Worktrees | List, open, add, lock, and unlock linked worktrees. A new worktree needs an unused absolute path with an existing parent outside the current worktree. Enter an existing branch name or leave it blank for a detached checkout. | Git protects branches checked out elsewhere. Locking and unlocking are reversible. Creation uses an unused path. GitLane does not delete worktrees. |
+| Submodules | Open initialized submodules or initialize/update a selected submodule to the commit in the parent index. | Updates are nonrecursive, use the configured transport, and require a clean initialized checkout. An uninitialized path must be empty. Local edits, ignored files in initialized checkouts, and in-progress Git operations block updates. The previous child commit remains in its repository after a normal checkout update. |
+| Sparse checkout | Enter tracked directories one per line to set cone-mode sparse checkout. Use **Disable sparse checkout** to restore the full checkout. | The index and tracked working files must be clean. The recovery journal preserves the affected files, index, shared config, and worktree-specific sparse settings. GitLane uses a full index. Unsupported layouts and oversized snapshots are refused. |
+| LFS | Track or untrack a pattern and fetch objects for the current HEAD from a configured remote. | Track/untrack preserves the prior `.gitattributes` in Recovery. Fetch writes the LFS object cache and leaves checked-out pointer files in place. Git LFS is installed separately, and the panel displays when the executable is unavailable. |
+
+GitLane uses the discovered Git 2.43 or later for mutations and shows capability-specific availability. Stash and sparse checkout use bounded recovery snapshots. They refuse unsupported layouts such as selected symlinks, submodules, and file/directory collisions when the affected paths cannot be protected.
+
+The Core Git fixtures are `managesStashStackAndRestoresConflicts`, `managesLinkedWorktreesAndProtectedSparseCheckout`, `initializesAndProtectsDirtySubmodules`, and `managesLfsPatternsAndFetchesWithoutCheckout`. The LFS fixture runs when Git LFS is available. The Qt Quick fixture `RepositoryToolsView` covers action confirmation and unavailable capabilities.

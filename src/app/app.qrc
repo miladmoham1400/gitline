@@ -19,6 +19,9 @@
         <file>ConflictEditor.qml</file>
         <file>RebasePlanner.qml</file>
         <file>RecoveryPanel.qml</file>
+        <file>RepositoryTools.qml</file>
+        <file>ToolField.qml</file>
+        <file>ToolList.qml</file>
         <file>brand-mark.png</file>
     </qresource>
 </RCC>

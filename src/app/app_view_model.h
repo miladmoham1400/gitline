@@ -64,6 +64,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
     Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
     Q_PROPERTY(QVariantMap historyHead READ historyHead NOTIFY startupChanged)
+    Q_PROPERTY(QVariantMap repositoryTools READ repositoryTools NOTIFY repositoryToolsChanged)
     Q_PROPERTY(QVariantList recoveryRows READ recoveryRows NOTIFY recoveryChanged)
     Q_PROPERTY(QVariantMap recoveryReview READ recoveryReview NOTIFY recoveryChanged)
     Q_PROPERTY(QString recoveryFeedback READ recoveryFeedback NOTIFY recoveryChanged)
@@ -96,6 +97,10 @@ public:
     Q_INVOKABLE void openChangedFile(int row);
     Q_INVOKABLE void runHistory(const QString &action, const QString &commit, const QString &source,
                                 const QString &expectedCommit, const QString &expectedBranch, int repositoryId);
+    Q_INVOKABLE void refreshRepositoryTools();
+    Q_INVOKABLE void runRepositoryAction(const QString &action, const QString &value = {},
+                                        const QString &option = {}, bool flag = false);
+    QVariantMap repositoryTools() const;
     Q_INVOKABLE void refreshRecovery();
     Q_INVOKABLE void reviewRecovery(const QString &journal);
     Q_INVOKABLE void restoreReviewedRecovery(const QString &journal);
@@ -206,6 +211,7 @@ signals:
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
     void conflictChanged();
+    void repositoryToolsChanged();
     void recoveryChanged();
     void rebaseChanged();
     void remoteChanged();
@@ -221,6 +227,7 @@ signals:
     void detailsChanged();
 
 private:
+    void loadRepositoryTools(int id);
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;
     void refreshGraphModel();
@@ -261,6 +268,10 @@ private:
     bool remoteError_ = false;
     bool gitProbeDone_ = false;
     bool gitAvailable_ = false;
+    bool gitWorktrees_ = false;
+    bool gitSparseCheckout_ = false;
+    bool gitLfs_ = false;
+    quint64 nextToolsRequest_ = 1;
 };
 
 } // namespace gitlane

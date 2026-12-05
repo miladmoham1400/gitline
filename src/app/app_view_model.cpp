@@ -256,9 +256,16 @@ void AppViewModel::initialize(const QStringList &repositoryPaths, const QString 
         auto *probe = new GitProbe(worker_);
         connect(probe, &GitProbe::detected, probe, [this, probe](const GitCapabilities &capabilities) {
             const bool available = capabilities.cliAvailable;
-            QMetaObject::invokeMethod(this, [this, available, executable = capabilities.executable] {
+            QMetaObject::invokeMethod(this, [this, available, capabilities] {
                 gitAvailable_ = available;
-                writeGitExecutable_ = available ? executable : QString{};
+                writeGitExecutable_ = available ? capabilities.executable : QString{};
+                gitWorktrees_ = capabilities.worktree;
+                gitSparseCheckout_ = capabilities.sparseCheckout;
+                gitLfs_ = capabilities.lfs;
+                for (const auto &session : sessions_)
+                    if (session.snapshot)
+                        loadRepositoryTools(session.id);
+                emit repositoryToolsChanged();
                 emit workingStatusChanged();
                 gitProbeDone_ = true;
                 emit startupChanged();
@@ -294,6 +301,7 @@ void AppViewModel::openRepository(const QString &path)
     sessions_.push_back(std::move(session));
     activeId_ = id;
     emit conflictChanged();
+    emit repositoryToolsChanged();
     emit rebaseChanged();
     emit recoveryChanged();
     emit patchChanged();
@@ -347,6 +355,8 @@ void AppViewModel::openRepository(const QString &path)
             if (snapshot) {
                 requestGraphPage(id);
                 refresh_.add(id, snapshot);
+                if (gitProbeDone_)
+                    loadRepositoryTools(id);
             }
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
@@ -358,6 +368,7 @@ void AppViewModel::activateRepository(int id)
         return;
     activeId_ = id;
     emit conflictChanged();
+    emit repositoryToolsChanged();
     emit rebaseChanged();
     emit recoveryChanged();
     emit patchChanged();
@@ -391,6 +402,7 @@ void AppViewModel::closeRepository(int id)
     emit startupChanged();
     if (active) {
         emit conflictChanged();
+        emit repositoryToolsChanged();
         emit rebaseChanged();
         emit recoveryChanged();
         emit patchChanged();
@@ -1165,6 +1177,78 @@ void AppViewModel::runRebase(bool interactive, const QVariantList &items)
     submitChangesPlan(plan, false);
 }
 
+QVariantMap AppViewModel::repositoryTools() const
+{
+    const auto *session = activeSession();
+    auto result = session ? session->tools : QVariantMap{};
+    result["git"] = gitAvailable_;
+    result["worktreeCapability"] = gitWorktrees_;
+    result["sparseCapability"] = gitSparseCheckout_;
+    result["lfsCapability"] = gitLfs_;
+    result["loading"] = session && session->toolsRequest;
+    QStringList remotes;
+    if (session && session->snapshot)
+        for (const auto &name : session->snapshot->remotes)
+            remotes << QString::fromStdString(name);
+    result["remotes"] = remotes;
+    return result;
+}
+
+void AppViewModel::refreshRepositoryTools()
+{
+    loadRepositoryTools(activeId_);
+}
+
+void AppViewModel::loadRepositoryTools(int id)
+{
+    auto session = findSession(sessions_, id);
+    if (session == sessions_.end() || !session->snapshot)
+        return;
+    const auto request = nextToolsRequest_++;
+    session->toolsRequest = request;
+    if (id == activeId_)
+        emit repositoryToolsChanged();
+    QMetaObject::invokeMethod(worker_, [this, id, request, target = session->writeTarget,
+        executable = writeGitExecutable_, worktrees = gitWorktrees_, sparse = gitSparseCheckout_] {
+        const auto data = readRepositoryTools(target, executable, worktrees, sparse);
+        QMetaObject::invokeMethod(this, [this, id, request, data] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->toolsRequest != request)
+                return;
+            session->toolsRequest = 0;
+            session->tools = data;
+            if (id == activeId_) {
+                emit repositoryToolsChanged();
+                emit startupChanged();
+            }
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::runRepositoryAction(const QString &action, const QString &value, const QString &option, bool flag)
+{
+    if (!changesWritable() || (action.startsWith("worktree-") && !gitWorktrees_)
+        || (action.startsWith("sparse-") && !gitSparseCheckout_) || (action.startsWith("lfs-") && !gitLfs_))
+        return;
+    auto session = findSession(sessions_, activeId_);
+    const QMap<QString, QString> labels{
+        {"stash-push", tr("Stash changes")}, {"stash-apply", tr("Apply stash")}, {"stash-pop", tr("Pop stash")},
+        {"stash-drop", tr("Drop stash")}, {"worktree-add", tr("Add worktree")},
+        {"worktree-lock", tr("Lock worktree")}, {"worktree-unlock", tr("Unlock worktree")},
+        {"submodule-update", tr("Update submodule")}, {"sparse-set", tr("Set sparse directories")},
+        {"sparse-disable", tr("Disable sparse checkout")}, {"lfs-track", tr("Track LFS pattern")},
+        {"lfs-untrack", tr("Untrack LFS pattern")}, {"lfs-fetch", tr("Fetch LFS objects")}};
+    const auto label = labels.value(action);
+    if (label.isEmpty() || session->snapshot->head.id.empty())
+        return;
+    WritePlan plan;
+    plan.summary = label;
+    plan.expectedHead = expectedHead(*session->snapshot);
+    plan.requiresRecovery = repositoryActionNeedsRecovery(action);
+    plan.repositoryAction = RepositoryAction{action, value, option, flag};
+    submitChangesPlan(plan, false);
+}
+
 QVariantList AppViewModel::recoveryRows() const
 {
     const auto *session = activeSession();
@@ -1323,6 +1407,7 @@ void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
     auto session = findSession(sessions_, activeId_);
     session->writingRef = session->undoingRef = false;
     session->writingConflict = plan.conflict.has_value() || plan.conflictFinish.has_value();
+    session->writingRepositoryTools = plan.repositoryAction.has_value();
     session->writingHistory = plan.history.has_value() || plan.conflictFinish.has_value() || plan.rebase.has_value();
     session->undoingHistory = false;
     session->writingCommit = commit;
@@ -1368,9 +1453,10 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         return;
     }
     const bool conflict = std::exchange(session->writingConflict, false);
+    const bool tools = std::exchange(session->writingRepositoryTools, false);
     session->awaitingWriteRefresh = result.affectedScopes
-        & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u) | (history ? Head | Refs : 0u));
-    if ((history || conflict) && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
+        & (Index | Worktree | ((session->writingRef || isRemote || tools) ? Refs : 0u) | (history ? Head | Refs : 0u));
+    if ((history || conflict || tools) && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
         session->historyJournals.append(result.recoveryId);
     if (success && session->undoingHistory)
         session->historyJournals.removeLast();
@@ -1398,6 +1484,7 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
             : session->writingRef ? tr("Repository refs updated.")
             : historyUndo ? tr("History operation undone.")
             : conflict ? tr("Conflict action completed.")
+            : tools ? tr("Repository action completed.")
             : history ? tr("History operation completed.") : QString{};
         if (session->writingCommit) {
             if (session->writingAmend)
@@ -1422,6 +1509,10 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     } else if (isRemote) {
         session->writeFeedback.clear();
         session->writeError = false;
+    } else if (tools) {
+        session->writeFeedback = result.state == WriteState::PartialFailure
+            ? tr("Git could not finish. Check for conflicts, local edits, or an inaccessible remote. Review Recovery if available.")
+            : tr("Repository action stopped. Refresh the selection and check for local changes or an unsupported layout.");
     } else if (result.state == WriteState::HistoryPreflight) {
         session->writeFeedback = tr("History operation stopped. Check for local edits, an active Git operation, moved refs, or an unsupported plan.");
     } else if (conflict && !history) {
@@ -1439,6 +1530,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
             ? tr("Commit could not be completed. Check the message, Git hooks, signing, or Git configuration.")
             : tr("Git could not update the staging area.");
     }
+    if (tools)
+        loadRepositoryTools(session->id);
     if (session->id == activeId_) {
         if (conflict)
             emit conflictChanged();
@@ -1689,6 +1782,25 @@ QVariantList AppViewModel::sidebarRows() const
     for (const auto &ref : snapshot.refs)
         if (ref.kind != core::RefKind::Local || !session->pinnedRefs.contains(QString::fromStdString(ref.name)))
             addRef(ref);
+    const auto addLocations = [&](const QString &heading, const QString &key, bool submodule) {
+        const auto locations = session->tools.value(key).toList();
+        if (locations.isEmpty())
+            return;
+        append(heading, true, false);
+        for (const auto &entry : locations) {
+            const auto location = entry.toMap();
+            const auto path = location.value("path").toString();
+            const auto directory = submodule ? location.value("directory").toString() : path;
+            const auto label = submodule ? path : QFileInfo(path).fileName();
+            const bool available = submodule ? location.value("initialized").toBool()
+                : !location.value("prunable").toBool() && location.value("available").toBool();
+            rows.append(QVariantMap{{"label", label.isEmpty() ? path : label}, {"location", true},
+                                    {"directory", directory}, {"available", available}, {"submodule", submodule},
+                                    {"head", location.value("current").toBool()}, {"heading", false}});
+        }
+    };
+    addLocations(tr("Worktrees"), "worktrees", false);
+    addLocations(tr("Submodules"), "submodules", true);
     return rows;
 }
 

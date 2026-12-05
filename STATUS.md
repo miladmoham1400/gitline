@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — None
-- Next step — Start [GL-022](docs/tasks.md#gl-022) on a fresh branch from updated main.
+- Next step — Start [GL-023](docs/tasks.md#gl-023) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -36,7 +36,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-019](docs/tasks.md#gl-019) | DONE |
 | [GL-020](docs/tasks.md#gl-020) | DONE |
 | [GL-021](docs/tasks.md#gl-021) | DONE |
-| [GL-022](docs/tasks.md#gl-022) | TODO |
+| [GL-022](docs/tasks.md#gl-022) | DONE |
 | [GL-023](docs/tasks.md#gl-023) | TODO |
 | [GL-024](docs/tasks.md#gl-024) | TODO |
 | [GL-025](docs/tasks.md#gl-025) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-022 / codex/gl-022
+- Completed — Added stash push, apply, pop, and drop with exact stack recovery; worktree list, open, add, lock, and unlock; submodule listing, open, and nonrecursive initialization or update; cone-mode sparse checkout; and LFS pattern tracking, untracking, and cache fetch. The sidebar lists worktrees and submodules. See [repository tools](docs/repository-tools.md) for capability states and safeguards.
+- Verified — Linux Release build, 42 Core checks, 34 Qt Quick checks, application and repository smoke, and an AppImage smoke at 23,353,848 download bytes and 61,705,978 extracted bytes. Real fixtures verified stash conflicts and undo, sparse checkout and worktree isolation, submodule dirty-state refusal, and LFS cache fetch and attribute undo. Stash, worktrees, sparse checkout, and submodules also passed on Ubuntu 24.04 with Git 2.43.0. All 10,000-file refresh scenarios remained under 100 ms execution time.
+- Next step — Start GL-023. Reuse the ViewModel's operation entry points when wiring repository tools into the keyboard command palette.
+
+## Previous GL-021 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-021 / codex/gl-021
 - Completed — Added a worktree-scoped Recovery panel with journal inspection, fresh confirmation for interrupted restores, external-change detection, and explicit cleanup. Cleanup keeps the 20 newest finished records and removes older eligible records after 30 days. Local fast-forward pull has a protected undo snapshot, and fetch and remote publication remain outside local recovery. See the [recovery workflow and action coverage](docs/recovery.md).

@@ -9,6 +9,7 @@
 #include "working_status.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -152,6 +153,333 @@ private slots:
         QVERIFY(cli.start(command));
         QTRY_COMPARE(finished.count(), 1);
         QCOMPARE(finished.takeFirst()[0].value<GitCli::Outcome>(), GitCli::Outcome::TimedOut);
+    }
+
+    void managesStashStackAndRestoresConflicts()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        const auto read = [&](const QString &name) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "user.name", "GitLane Fixture"}));
+        QVERIFY(fixtureGit(root, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(put("tracked.txt", "base\n"));
+        QVERIFY(put("other.txt", "before\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        QVERIFY(put("tracked.txt", "staged\n"));
+        QVERIFY(fixtureGit(root, {"add", "tracked.txt"}));
+        QVERIFY(put("other.txt", "working\n"));
+        QVERIFY(put("untracked.txt", "retain me\n"));
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("stash-push", "first fixture", {}, true);
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.repositoryTools().value("stashes").toList().size(), 1);
+        QTRY_VERIFY(view.changesWritable());
+        auto stash = view.repositoryTools().value("stashes").toList().first().toMap();
+        const auto selector = stash.value("selector").toString();
+        const auto id = stash.value("id").toString();
+        QCOMPARE(read("tracked.txt"), QByteArray("base\n"));
+        QVERIFY(!QFileInfo::exists(directory.filePath("untracked.txt")));
+        const auto log = read(".git/logs/refs/stash");
+        QVERIFY(!log.isEmpty());
+
+        view.runRepositoryAction("stash-apply", selector, id, true);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QByteArray index;
+        QVERIFY(fixtureGit(root, {"show", ":tracked.txt"}, &index));
+        QCOMPARE(index, QByteArray("staged"));
+        QCOMPARE(read("other.txt"), QByteArray("working\n"));
+        QCOMPARE(read("untracked.txt"), QByteArray("retain me\n"));
+        QCOMPARE(read(".git/logs/refs/stash"), log);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(read("other.txt"), QByteArray("before\n"));
+
+        view.runRepositoryAction("stash-pop", selector, id, true);
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.repositoryTools().value("stashes").toList().isEmpty());
+        QVERIFY(!QFileInfo::exists(directory.filePath(".git/logs/refs/stash")));
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 5);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(read(".git/logs/refs/stash"), log);
+        QVERIFY(!QFileInfo::exists(directory.filePath("untracked.txt")));
+
+        QVERIFY(put("other.txt", "second\n"));
+        view.runRepositoryAction("stash-push", "second fixture");
+        QTRY_COMPARE(writes.size(), 6);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.repositoryTools().value("stashes").toList().size(), 2);
+        const auto stackedLog = read(".git/logs/refs/stash");
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("stash-drop", "stash@{1}", id);
+        QTRY_COMPARE(writes.size(), 7);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 8);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read(".git/logs/refs/stash"), stackedLog);
+        QTRY_VERIFY(view.changesWritable());
+
+        QVERIFY(put("other.txt", "conflicting committed change\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Diverge"}));
+        QByteArray diverged;
+        QVERIFY(fixtureGit(root, {"rev-parse", "HEAD"}, &diverged));
+        view.gitWriteCompleted(view.activeRepository(), All);
+        QTRY_COMPARE(view.historyHead().value("id").toByteArray(), diverged);
+        view.runRepositoryAction("stash-apply", "stash@{1}", id);
+        QTRY_COMPARE(writes.size(), 9);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::PartialFailure);
+        QTRY_VERIFY(view.conflictPaths().contains("other.txt"));
+        QCOMPARE(read(".git/logs/refs/stash"), stackedLog);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 10);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read("other.txt"), QByteArray("conflicting committed change\n"));
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(put("another.txt", "stash push undo\n"));
+        view.runRepositoryAction("stash-push", "third fixture", {}, true);
+        QTRY_COMPARE(writes.size(), 11);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFileInfo::exists(directory.filePath("another.txt")));
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 12);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(read("another.txt"), QByteArray("stash push undo\n"));
+        QCOMPARE(read(".git/logs/refs/stash"), stackedLog);
+
+    }
+
+    void managesLinkedWorktreesAndProtectedSparseCheckout()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.filePath("main");
+        const auto linked = directory.filePath("linked with spaces");
+        QVERIFY(QDir().mkpath(QDir(root).filePath("include")));
+        QVERIFY(QDir().mkpath(QDir(root).filePath("exclude")));
+        const auto put = [&](const QString &path, const QByteArray &contents) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(put(QDir(root).filePath("include/one.txt"), "include\n"));
+        QVERIFY(put(QDir(root).filePath("exclude/two.txt"), "exclude\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"branch", "side"}));
+        const auto mainConfig = QDir(root).filePath(".git/config.worktree");
+        const auto mainConfigBefore = QFileInfo::exists(mainConfig);
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(view.repositoryTools().value("worktreeCapability").toBool());
+        view.runRepositoryAction("worktree-add", linked, "side");
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_COMPARE(view.repositoryTools().value("worktrees").toList().size(), 2);
+        QTRY_VERIFY(sidebarContains(view, "linked with spaces"));
+        QTRY_VERIFY(view.changesWritable());
+        const auto mainTab = view.activeRepository();
+        view.runRepositoryAction("worktree-lock", linked);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.repositoryTools().value("worktrees").toList().last().toMap().value("locked").toBool());
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("worktree-unlock", linked);
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        view.openRepository(linked);
+        QTRY_VERIFY(view.changesWritable());
+        QTRY_VERIFY(view.repositoryTools().value("sparseCapability").toBool());
+        QVERIFY(view.activeRepository() != mainTab);
+
+        const auto file = QDir(linked).filePath("exclude/two.txt");
+        QVERIFY(put(file, "dirty checkout\n"));
+        view.runRepositoryAction("sparse-set", "include");
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::HistoryPreflight);
+        QVERIFY(fixtureGit(linked, {"restore", "--", "exclude/two.txt"}));
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("sparse-set", "include");
+        QTRY_COMPARE(writes.size(), 5);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFileInfo::exists(file));
+        QVERIFY(QFileInfo::exists(QDir(root).filePath("exclude/two.txt")));
+        QTRY_VERIFY(view.repositoryTools().value("sparseActive").toBool());
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("sparse-disable");
+        QTRY_COMPARE(writes.size(), 6);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(QFileInfo::exists(file));
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 7);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(!QFileInfo::exists(file));
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 8);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(QFileInfo::exists(file));
+        QTRY_VERIFY(!view.repositoryTools().value("sparseActive").toBool());
+        QCOMPARE(QFileInfo::exists(mainConfig), mainConfigBefore);
+    }
+
+    void initializesAndProtectsDirtySubmodules()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto child = directory.filePath("sub source");
+        const auto seed = directory.filePath("parent");
+        const auto checkout = directory.filePath("clone");
+        QVERIFY(QDir().mkpath(child));
+        QVERIFY(QDir().mkpath(seed));
+        QVERIFY(fixtureGit(child, {"init", "-b", "main"}));
+        const auto put = [&](const QString &name, const QByteArray &bytes) {
+            QFile file(name);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size();
+        };
+        QVERIFY(put(QDir(child).filePath("tracked.txt"), "base\n"));
+        QVERIFY(fixtureGit(child, {"add", "."}));
+        QVERIFY(fixtureGit(child, {"commit", "-m", "Submodule base"}));
+        QVERIFY(fixtureGit(seed, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(seed, {"-c", "protocol.file.allow=always", "submodule", "add", "--", child, "deps/sub project"}));
+        QVERIFY(fixtureGit(seed, {"commit", "-m", "Record module"}));
+        QVERIFY(fixtureGit(directory.path(), {"clone", "--no-local", seed, checkout}));
+
+        struct RestoreProtocol {
+            QByteArray old = qgetenv("GIT_ALLOW_PROTOCOL");
+            ~RestoreProtocol() { if (old.isNull()) qunsetenv("GIT_ALLOW_PROTOCOL"); else qputenv("GIT_ALLOW_PROTOCOL", old); }
+        } restoreProtocol;
+        qputenv("GIT_ALLOW_PROTOCOL", "file");
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({checkout}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        QTRY_COMPARE(view.repositoryTools().value("submodules").toList().size(), 1);
+        const auto row = view.repositoryTools().value("submodules").toList().first().toMap();
+        QVERIFY(!row.value("initialized").toBool());
+        QTRY_VERIFY(sidebarContains(view, "deps/sub project"));
+        view.runRepositoryAction("submodule-update", row.value("path").toString(), row.value("recorded").toString());
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.repositoryTools().value("submodules").toList().first().toMap().value("initialized").toBool());
+        QTRY_VERIFY(view.changesWritable());
+        const auto work = QDir(checkout).filePath("deps/sub project");
+        QVERIFY(put(QDir(work).filePath("tracked.txt"), "local change\n"));
+        view.refreshRepositoryTools();
+        QTRY_VERIFY(view.repositoryTools().value("submodules").toList().first().toMap().value("dirty").toBool());
+        view.runRepositoryAction("submodule-update", row.value("path").toString(), row.value("recorded").toString());
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::HistoryPreflight);
+        QFile file(QDir(work).filePath("tracked.txt"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("local change\n"));
+        view.openRepository(work);
+        QTRY_COMPARE(view.repositoryPath(), work);
+    }
+
+    void managesLfsPatternsAndFetchesWithoutCheckout()
+    {
+        using namespace gitlane;
+        QProcess probe;
+        probe.start("git", {"lfs", "version"});
+        if (!probe.waitForFinished(6000) || probe.exitCode() != 0)
+            QSKIP("Git LFS is optional and is unavailable on this runner.");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.filePath("source");
+        const auto bare = directory.filePath("storage");
+        const auto clone = directory.filePath("pointer checkout");
+        QVERIFY(QDir().mkpath(root));
+        QVERIFY(QDir().mkpath(bare));
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"commit", "--allow-empty", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"lfs", "install", "--local"}));
+        QVERIFY(fixtureGit(bare, {"init", "--bare", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"remote", "add", "origin", bare}));
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.changesWritable());
+        QVERIFY(view.repositoryTools().value("lfsCapability").toBool());
+        view.runRepositoryAction("lfs-track", "*.bin");
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        const auto attributes = QDir(root).filePath(".gitattributes");
+        QFile rules(attributes);
+        QVERIFY(rules.open(QIODevice::ReadOnly));
+        QVERIFY(rules.readAll().contains("*.bin filter=lfs"));
+        rules.close();
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("lfs-untrack", "*.bin");
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 3);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(rules.open(QIODevice::ReadOnly));
+        QVERIFY(rules.readAll().contains("*.bin filter=lfs"));
+        rules.close();
+
+        QFile payload(QDir(root).filePath("asset.bin"));
+        QVERIFY(payload.open(QIODevice::WriteOnly));
+        const auto bytes = QByteArray("payload\0binary", 14);
+        QCOMPARE(payload.write(bytes), qint64(bytes.size()));
+        payload.close();
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "LFS object"}));
+        QVERIFY(fixtureGit(root, {"push", "origin", "main"}));
+        QVERIFY(fixtureGit(directory.path(), {"-c", "filter.lfs.smudge=git-lfs smudge --skip -- %f",
+                                              "clone", "--no-local", bare, clone}));
+        QFile pointer(QDir(clone).filePath("asset.bin"));
+        QVERIFY(pointer.open(QIODevice::ReadOnly));
+        const auto pointerBytes = pointer.readAll();
+        pointer.close();
+        QVERIFY(pointerBytes.startsWith("version https://git-lfs.github.com/spec/v1"));
+        view.openRepository(clone);
+        QTRY_COMPARE(view.repositoryPath(), clone);
+        QTRY_VERIFY(view.changesWritable());
+        view.runRepositoryAction("lfs-fetch", "origin");
+        QTRY_COMPARE(writes.size(), 4);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QVERIFY(pointer.open(QIODevice::ReadOnly));
+        QCOMPARE(pointer.readAll(), pointerBytes);
+        const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        const auto relative = QString(".git/lfs/objects/%1/%2/%3")
+            .arg(QString::fromLatin1(hash.left(2)), QString::fromLatin1(hash.mid(2, 2)), QString::fromLatin1(hash));
+        QVERIFY(QFileInfo::exists(QDir(clone).filePath(relative)));
     }
 
     void rebasesAndRestoresRealHistory()

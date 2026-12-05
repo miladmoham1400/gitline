@@ -5,6 +5,7 @@
 
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <atomic>
 
@@ -23,6 +24,9 @@ struct RepoSession
     bool writingRef = false;
     bool writingHistory = false;
     bool writingConflict = false;
+    bool writingRepositoryTools = false;
+    quint64 toolsRequest = 0;
+    QVariantMap tools;
     bool writingRecovery = false;
     quint64 recoveryListing = 0;
     quint64 recoveryInspection = 0;

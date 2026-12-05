@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_recovery.h"
+#include "git_repository_tools.h"
 #include "git_conflict.h"
 #include "git_history.h"
 #include "git_patch.h"
@@ -48,6 +49,7 @@ struct RecoverySpec
     QMap<QString, QString> expectedRefs;
     bool historyState = false;
     bool rebaseState = false;
+    unsigned metadata = 0;
 };
 
 struct ExpectedWriteHead
@@ -72,6 +74,7 @@ struct WritePlan
     std::optional<ConflictFinish> conflictFinish = std::nullopt;
     std::optional<RebaseRequest> rebase = std::nullopt;
     QString pullTrackingRef = {};
+    std::optional<RepositoryAction> repositoryAction = std::nullopt;
 };
 
 struct WritePreview
