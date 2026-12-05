@@ -117,6 +117,21 @@ QString refValue(git_repository *repo, const QString &name)
     return QString::fromStdString(core::detail::oidText(git_reference_target(ref.get())));
 }
 
+bool checkedOutElsewhere(git_repository *repo, const QString &name, const QJsonObject &headFile)
+{
+    if (!name.startsWith("refs/heads/"))
+        return false;
+    const auto utf8 = name.toUtf8();
+    const auto current = QByteArray::fromBase64(headFile.value("data").toString().toLatin1()).trimmed();
+    if (current == "ref: " + utf8)
+        return false;
+    git_reference *raw = nullptr;
+    if (git_reference_lookup(&raw, repo, utf8.constData()) != 0)
+        return false;
+    const std::unique_ptr<git_reference, decltype(&git_reference_free)> ref(raw, git_reference_free);
+    return git_branch_is_checked_out(ref.get()) != 0;
+}
+
 QString headCommit(git_repository *repo)
 {
     git_oid oid{};
@@ -274,17 +289,10 @@ QString GitRecovery::prepare(const QString &summary, unsigned scopes, const Reco
     if (!repo)
         return {};
     if (spec.branchConfig) {
-        const auto currentHead = before.value("files").toObject().value("HEAD").toObject();
-        const auto headRef = QByteArray::fromBase64(currentHead.value("data").toString().toLatin1()).trimmed();
-        for (const auto &name : spec.refs) {
-            git_reference *raw = nullptr;
-            const auto utf8 = name.toUtf8();
-            if (git_reference_lookup(&raw, repo.get(), utf8.constData()) != 0)
-                continue;
-            const std::unique_ptr<git_reference, decltype(&git_reference_free)> ref(raw, git_reference_free);
-            if (git_branch_is_checked_out(ref.get()) && headRef != "ref: " + utf8)
+        const auto headFile = before.value("files").toObject().value("HEAD").toObject();
+        for (const auto &name : spec.refs)
+            if (checkedOutElsewhere(repo.get(), name, headFile))
                 return {};
-        }
     }
     QJsonObject backups;
     int index = 0;
@@ -464,6 +472,10 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     const auto repo = openRepository(target_);
     if (!repo)
         return false;
+    const auto activeHead = newFiles.value("HEAD").toObject();
+    for (auto it = oldRefs.begin(); it != oldRefs.end(); ++it)
+        if (it.value() != newRefs.value(it.key()) && checkedOutElsewhere(repo.get(), it.key(), activeHead))
+            return false;
     const auto backups = record.value("backups").toObject();
     for (auto it = backups.begin(); it != backups.end(); ++it)
         if (!it.key().startsWith("refs/gitlane/backup/" + id + '/')

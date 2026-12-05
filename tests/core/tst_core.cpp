@@ -882,6 +882,19 @@ private slots:
         view.changeRef("checkout", "main");
         waitResult(12, WriteState::Succeeded);
         QTRY_COMPARE(view.headName(), QString("main"));
+
+        view.changeRef("branch", "occupied");
+        waitResult(13, WriteState::Succeeded);
+        QTemporaryDir worktree;
+        QVERIFY(worktree.isValid());
+        const auto linked = worktree.filePath("linked");
+        QVERIFY(fixtureGit(dir, {"worktree", "add", linked, "occupied"}));
+        view.undoRefChange();
+        waitResult(14, WriteState::RecoveryConflict);
+        QVERIFY(fixtureGit(linked, {"symbolic-ref", "--short", "HEAD"}, &restored));
+        QCOMPARE(restored, QByteArray("occupied"));
+        QVERIFY(fixtureGit(dir, {"rev-parse", "refs/heads/occupied"}, &restored));
+
     }
 
     void detectsGitVersionAndOptionalLfs()
