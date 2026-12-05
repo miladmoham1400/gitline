@@ -56,7 +56,7 @@ HostingReply parseCurl(QByteArray output)
     return {};
 }
 
-void sendCurl(QObject *owner, const HostingRequest &request, const QString &token,
+void sendCurl(QObject *owner, const HostingRequest &request, const QString &token, bool gitLab,
               const HostingTransport::Completion &complete)
 {
 #ifdef Q_OS_WIN
@@ -72,7 +72,7 @@ void sendCurl(QObject *owner, const HostingRequest &request, const QString &toke
 
     QByteArray config = "url = " + curlValue(request.url.toEncoded());
     if (!token.isEmpty())
-        config += "header = " + curlValue("Authorization: Bearer " + token.toLatin1());
+        config += "header = " + curlValue((gitLab ? "PRIVATE-TOKEN: " : "Authorization: Bearer ") + token.toLatin1());
     if (!request.body.isEmpty())
         config += "header = \"Content-Type: application/json\"\ndata-binary = " + curlValue(request.body);
 
@@ -93,31 +93,47 @@ void sendCurl(QObject *owner, const HostingRequest &request, const QString &toke
     QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), process,
                      [process, complete](int exit, QProcess::ExitStatus status) {
         auto output = process->readAllStandardOutput();
-        complete(exit == 0 && status == QProcess::NormalExit && output.size() <= ResponseLimit
-                 ? parseCurl(std::move(output)) : HostingReply{});
+        auto reply = exit == 0 && status == QProcess::NormalExit && output.size() <= ResponseLimit
+            ? parseCurl(std::move(output)) : HostingReply{};
+        reply.tlsError = status == QProcess::NormalExit &&
+            (exit == 35 || exit == 51 || exit == 58 || exit == 60 || exit == 77 || exit == 83 || exit == 90 || exit == 91);
+        complete(std::move(reply));
         process->deleteLater();
     });
     QTimer::singleShot(TimeoutMs, process, [process]() { process->kill(); });
-    process->start(curl, {"-q", "--silent", "--include", "--suppress-connect-headers",
+    QStringList arguments{"-q", "--silent", "--include", "--suppress-connect-headers",
                           "--proto", "=https", "--tlsv1.2", "--max-time", "19",
                           "--max-filesize", QString::number(ResponseLimit),
-                          "--header", "Accept: application/vnd.github+json",
-                          "--header", "X-GitHub-Api-Version: 2022-11-28",
-                          "--user-agent", "GitLane", "--config", "-"});
+                          "--user-agent", "GitLane", "--config", "-"};
+    if (gitLab)
+        arguments << "--header" << "Accept: application/json";
+    else
+        arguments << "--header" << "Accept: application/vnd.github+json"
+                  << "--header" << "X-GitHub-Api-Version: 2022-11-28";
+    process->start(curl, arguments);
 }
+}
+
+HostingTransport::HostingTransport(const QUrl &endpoint, bool gitLab)
+    : endpoint_(endpoint), gitLab_(gitLab)
+{
 }
 
 void HostingTransport::send(const HostingRequest &request, const QString &token, Completion complete)
 {
-    if (request.url.scheme() != "https" || request.url.host() != "api.github.com" ||
-        request.url.port() != -1 || !request.url.userInfo().isEmpty() ||
-        (!token.isEmpty() && !GitHubProvider::validToken(token))) {
+    const auto path = request.url.path(QUrl::FullyDecoded);
+    const auto segments = path.split('/');
+    const auto prefix = endpoint_.path() + (gitLab_ ? QStringLiteral("/api/v4/") : QStringLiteral("/"));
+    if (!request.url.isValid() || request.url.scheme() != "https" || request.url.host() != endpoint_.host() ||
+        request.url.port(443) != endpoint_.port(443) || request.url.authority().contains('@') ||
+        request.url.hasFragment() || !path.startsWith(prefix) || segments.contains(".") || segments.contains("..") ||
+        (!token.isEmpty() && !HostingProvider::validToken(token))) {
         complete({});
         return;
     }
     static const bool useQtTls = compatibleQtTls();
     if (!useQtTls) {
-        sendCurl(this, request, token, complete);
+        sendCurl(this, request, token, gitLab_, complete);
         return;
     }
     if (!manager_)
@@ -126,11 +142,16 @@ void HostingTransport::send(const HostingRequest &request, const QString &token,
     networkRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     networkRequest.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     networkRequest.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
-    networkRequest.setRawHeader("Accept", "application/vnd.github+json");
-    networkRequest.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+    networkRequest.setRawHeader("Accept", gitLab_ ? "application/json" : "application/vnd.github+json");
+    if (!gitLab_)
+        networkRequest.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     networkRequest.setRawHeader("User-Agent", "GitLane");
-    if (!token.isEmpty())
-        networkRequest.setRawHeader("Authorization", "Bearer " + token.toLatin1());
+    if (!token.isEmpty()) {
+        if (gitLab_)
+            networkRequest.setRawHeader("PRIVATE-TOKEN", token.toLatin1());
+        else
+            networkRequest.setRawHeader("Authorization", "Bearer " + token.toLatin1());
+    }
     auto tls = QSslConfiguration::defaultConfiguration();
     tls.setProtocol(QSsl::TlsV1_2OrLater);
     networkRequest.setSslConfiguration(tls);
@@ -150,8 +171,10 @@ void HostingTransport::send(const HostingRequest &request, const QString &token,
         auto body = reply->readAll();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto error = reply->error();
-        complete(body.size() <= ResponseLimit && (error == QNetworkReply::NoError || error >= 200)
-                 ? HostingReply{status, reply->rawHeaderPairs(), std::move(body)} : HostingReply{});
+        auto result = body.size() <= ResponseLimit && (error == QNetworkReply::NoError || error >= 200)
+            ? HostingReply{status, reply->rawHeaderPairs(), std::move(body)} : HostingReply{};
+        result.tlsError = error == QNetworkReply::SslHandshakeFailedError;
+        complete(std::move(result));
         reply->deleteLater();
     });
     QTimer::singleShot(TimeoutMs, reply, &QNetworkReply::abort);

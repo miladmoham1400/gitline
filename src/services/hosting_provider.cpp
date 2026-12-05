@@ -57,11 +57,12 @@ int nextPage(const QUrl &current, const HostingHeaders &headers)
 bool paged(HostingAction action)
 {
     return action == HostingAction::Pulls || action == HostingAction::Comments ||
-           action == HostingAction::Checks || action == HostingAction::Statuses;
+           action == HostingAction::Checks || action == HostingAction::Statuses ||
+           action == HostingAction::Attention;
 }
 }
 
-QString GitHubProvider::repositoryName(const QString &input)
+QString GitHubProvider::repositoryName(const QString &input) const
 {
     QString name = input.trimmed();
     if (name.startsWith("git@github.com:"))
@@ -82,22 +83,39 @@ QString GitHubProvider::repositoryName(const QString &input)
     return name;
 }
 
-bool GitHubProvider::validToken(const QString &input)
+bool HostingProvider::validToken(const QString &input)
 {
-    static const QRegularExpression token(QStringLiteral("\\A[A-Za-z0-9_]{20,512}\\z"));
+    static const QRegularExpression token(QStringLiteral("\\A[A-Za-z0-9_.-]{16,512}\\z"));
     return token.match(input).hasMatch();
+}
+
+QUrl GitHubProvider::issueUrl(const QString &repository, int number) const
+{
+    return QUrl("https://github.com/" + repository + "/issues/" + QString::number(number));
 }
 
 HostingRequest GitHubProvider::request(HostingAction action, const QString &repository,
                                       const QString &item, int page, const QVariantMap &fields) const
 {
-    if (action != HostingAction::Account && (repository.isEmpty() || repositoryName(repository) != repository))
+    if (action != HostingAction::Account && action != HostingAction::Attention && (repository.isEmpty() || repositoryName(repository) != repository))
         return {};
     QString path = "/repos/" + repository;
     QUrlQuery query;
     QByteArray body;
     switch (action) {
     case HostingAction::Account: path = "/user"; break;
+    case HostingAction::Attention: {
+        static const QRegularExpression loginPattern(QStringLiteral("\\A[A-Za-z0-9-]{1,39}\\z"));
+        const auto login = fields.value("login").toString();
+        if (!loginPattern.match(login).hasMatch())
+            return {};
+        const auto qualifier = item == "review" ? "review-requested:" : item == "assigned" ? "assignee:" : "author:";
+        path = "/search/issues";
+        query.addQueryItem("q", QStringLiteral("is:pr is:open ") + qualifier + login);
+        query.addQueryItem("sort", "updated");
+        query.addQueryItem("order", "desc");
+        break;
+    }
     case HostingAction::Repository: break;
     case HostingAction::Pulls: path += "/pulls"; query.addQueryItem("state", item == "closed" ? "closed" : "open"); break;
     case HostingAction::Create:
@@ -137,6 +155,8 @@ HostingRequest GitHubProvider::request(HostingAction action, const QString &repo
 HostingResult GitHubProvider::decode(HostingAction action, const HostingRequest &request,
                                      const HostingReply &reply) const
 {
+    if (reply.tlsError)
+        return {"Could not verify the GitHub TLS connection.", {}};
     const auto json = QJsonDocument::fromJson(reply.body);
     const auto object = json.object();
     const auto retryAfter = header(reply.headers, "retry-after");
@@ -176,9 +196,11 @@ HostingResult GitHubProvider::decode(HostingAction action, const HostingRequest 
         if (data.value("number").toInt() <= 0)
             return {"GitHub did not return pull request details.", {}};
     } else {
-        const auto rows = action == HostingAction::Checks ? object.value("check_runs").toArray() : json.array();
-        if ((action == HostingAction::Checks && !object.value("check_runs").isArray()) ||
-            (action != HostingAction::Checks && !json.isArray()))
+        const auto listKey = action == HostingAction::Checks ? QStringLiteral("check_runs")
+            : action == HostingAction::Attention ? QStringLiteral("items") : QString{};
+        const auto rows = listKey.isEmpty() ? json.array() : object.value(listKey).toArray();
+        if ((!listKey.isEmpty() && !object.value(listKey).isArray()) ||
+            (listKey.isEmpty() && !json.isArray()))
             return {"GitHub returned an unexpected list.", {}};
         QVariantList items;
         for (const auto &entry : rows) {
@@ -186,6 +208,21 @@ HostingResult GitHubProvider::decode(HostingAction action, const HostingRequest 
                 break;
             const auto row = entry.toObject();
             switch (action) {
+            case HostingAction::Attention: {
+                const QUrl parent(field(row, "repository_url"));
+                const auto prefix = QStringLiteral("/repos/");
+                if (parent.scheme() == "https" && parent.host() == "api.github.com" &&
+                    parent.port() == -1 && parent.userInfo().isEmpty() && parent.path().startsWith(prefix)) {
+                    const auto repository = repositoryName(parent.path().mid(prefix.size()));
+                    if (!repository.isEmpty() && row.value("number").toInt() > 0) {
+                        auto result = pull(row);
+                        result["repository"] = repository;
+                        result["updated"] = field(row, "updated_at");
+                        items.append(result);
+                    }
+                }
+                break;
+            }
             case HostingAction::Pulls:
                 if (row.value("number").toInt() > 0)
                     items.append(pull(row));

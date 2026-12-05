@@ -6,6 +6,8 @@
 #include "git_capabilities.h"
 #include "git_cli.h"
 #include "git_remote.h"
+#include "gitlab_provider.h"
+#include <QUrlQuery>
 #include "hosting_provider.h"
 #include "hosting_transport.h"
 #include "repo_settings.h"
@@ -15,6 +17,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QEventLoop>
 #include <QImage>
 #include <QJsonDocument>
 #include <QLockFile>
@@ -122,10 +125,10 @@ private slots:
     void githubPaginationAndRepository()
     {
         const GitHubProvider provider;
-        QCOMPARE(GitHubProvider::repositoryName("git@github.com:Owner/repo.git"), QString("Owner/repo"));
-        QCOMPARE(GitHubProvider::repositoryName("https://github.com/Owner/repo"), QString("Owner/repo"));
-        QVERIFY(GitHubProvider::repositoryName("https://github.com@elsewhere.invalid/owner/repo").isEmpty());
-        QVERIFY(GitHubProvider::repositoryName("owner/..").isEmpty());
+        QCOMPARE(provider.repositoryName("git@github.com:Owner/repo.git"), QString("Owner/repo"));
+        QCOMPARE(provider.repositoryName("https://github.com/Owner/repo"), QString("Owner/repo"));
+        QVERIFY(provider.repositoryName("https://github.com@elsewhere.invalid/owner/repo").isEmpty());
+        QVERIFY(provider.repositoryName("owner/..").isEmpty());
 
         const auto list = provider.request(HostingAction::Pulls, "Owner/repo", "closed", 2);
         QCOMPARE(list.url.toString(), QString("https://api.github.com/repos/Owner/repo/pulls?state=closed&per_page=20&page=2"));
@@ -196,6 +199,135 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(finished, 22000);
         QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
         QCOMPARE(result.data.value("cloneUrl").toString(), QString("https://github.com/octocat/Hello-World.git"));
+    }
+
+    void gitLabRequestsAndResponses()
+    {
+        const auto instance = GitLabProvider::instanceUrl("https://git.example.test:8443/code/");
+        QCOMPARE(instance.toString(), QString("https://git.example.test:8443/code"));
+        for (const auto url : {"http://git.example.test", "https://alice@git.example.test",
+                               "https://git.example.test/?q=other", "https://git.example.test/../other",
+                               "https://git.example.test/code/api/v4", "https://git.example.test/code%2fother"})
+            QVERIFY2(!GitLabProvider::instanceUrl(url).isValid(), url);
+        const GitLabProvider provider(instance);
+        const auto project = QStringLiteral("group/sub/project");
+        QCOMPARE(provider.repositoryName("https://git.example.test:8443/code/group/sub/project.git"), project);
+        QVERIFY(provider.repositoryName("https://git.example.test:9443/code/group/sub/project.git").isEmpty());
+        QVERIFY(provider.repositoryName("https://other.example.test/code/group/sub/project.git").isEmpty());
+        QCOMPARE(provider.issueUrl(project, 2).toString(),
+                 QString("https://git.example.test:8443/code/group/sub/project/-/issues/2"));
+        const auto metadata = provider.request(HostingAction::Repository, project);
+        QCOMPARE(metadata.url.toEncoded(), QByteArray("https://git.example.test:8443/code/api/v4/projects/group%2Fsub%2Fproject"));
+        const auto mrList = provider.request(HostingAction::Pulls, project, "merged", 2);
+        QCOMPARE(QUrlQuery(mrList.url).queryItemValue("state"), QString("merged"));
+        const QByteArray mergeRequest = "{\"iid\":7,\"title\":\"Fix\",\"description\":\"Refs #2\",\"head_pipeline\":{\"status\":\"success\"}}";
+        const auto list = provider.decode(HostingAction::Pulls, mrList,
+            {200, {{"X-Next-Page", "3"}}, "[" + mergeRequest + "]"});
+        QCOMPARE(list.data.value("next").toInt(), 3);
+        QCOMPARE(list.data.value("items").toList().first().toMap().value("number").toInt(), 7);
+        const auto create = provider.request(HostingAction::Create, project, {}, 1,
+                                             {{"title", "Fix"}, {"head", "topic"}, {"base", "main"}, {"body", "Refs #2"}});
+        const auto json = QJsonDocument::fromJson(create.body).object();
+        QCOMPARE(json.value("source_branch").toString(), QString("topic"));
+        QCOMPARE(json.value("description").toString(), QString("Refs #2"));
+        QCOMPARE(provider.decode(HostingAction::Create, create, {201, {}, mergeRequest}).data.value("number").toInt(), 7);
+        const auto detail = provider.request(HostingAction::Pull, project, "7");
+        QCOMPARE(provider.decode(HostingAction::Pull, detail, {200, {}, mergeRequest}).data.value("pipeline").toString(),
+                 QString("success"));
+        const auto comments = provider.request(HostingAction::Comments, project, "7");
+        QVERIFY(comments.url.path().endsWith("/merge_requests/7/discussions"));
+        QVERIFY(comments.body.isEmpty());
+        const auto review = provider.decode(HostingAction::Comments, comments, {200, {},
+            "[{\"notes\":[{\"body\":\"Looks good\",\"position\":{\"old_path\":\"main.cpp\",\"old_line\":4}},"
+            "{\"body\":\"assigned\",\"system\":true}]}]"});
+        QCOMPARE(review.data.value("items").toList().size(), 1);
+        QCOMPARE(review.data.value("items").toList().first().toMap().value("path").toString(), QString("main.cpp"));
+        const auto checks = provider.request(HostingAction::Checks, project, QString(40, 'b'));
+        QVERIFY(checks.url.path().endsWith("/statuses"));
+        QCOMPARE(provider.decode(HostingAction::Checks, checks,
+            {200, {}, "[{\"name\":\"build\",\"status\":\"success\"}]"}).data.value("items").toList().size(), 1);
+        QVERIFY(provider.decode(HostingAction::Account, {}, {0, {}, {}, true}).error.contains("TLS"));
+        QVERIFY(provider.decode(HostingAction::Account, {}, {401, {}, {}}).error.contains("rejected"));
+    }
+
+    void hostingAttentionProviderQueries()
+    {
+        const GitHubProvider github;
+        const GitLabProvider gitlab(QUrl("https://git.example.test:8443/code"));
+        const auto gh = github.request(HostingAction::Attention, {}, "review", 1, {{"login", "contributor"}});
+        QCOMPARE(QUrlQuery(gh.url).queryItemValue("q"), QString("is:pr is:open review-requested:contributor"));
+        const auto ghItems = github.decode(HostingAction::Attention, gh, {200, {},
+             "{\"items\":[{\"number\":1,\"repository_url\":\"https://api.github.com/repos/group/project\"},"
+             "{\"number\":2,\"repository_url\":\"https://unrelated.test/repos/group/project\"}]}"});
+        QCOMPARE(ghItems.data.value("items").toList().size(), 1);
+        QCOMPARE(ghItems.data.value("items").toList().first().toMap().value("repository").toString(), QString("group/project"));
+        const auto gl = gitlab.request(HostingAction::Attention, {}, "review", 1, {{"login", "contributor"}});
+        QCOMPARE(gl.url.path(), QString("/code/api/v4/merge_requests"));
+        QCOMPARE(QUrlQuery(gl.url).queryItemValue("reviewer_username"), QString("contributor"));
+        const auto glItems = gitlab.decode(HostingAction::Attention, gl, {200, {},
+            "[{\"iid\":7,\"references\":{\"full\":\"group/sub/project!7\"}},{\"iid\":8, "
+            "\"web_url\":\"https://wrong.example.test/code/group/project/-/merge_requests/8\"}]"});
+        QCOMPARE(glItems.data.value("items").toList().size(), 1);
+        QCOMPARE(glItems.data.value("items").toList().first().toMap().value("repository").toString(),
+                 QString("group/sub/project"));
+    }
+
+    void gitLabLocalHttps()
+    {
+        const auto endpoint = qEnvironmentVariable("GITLANE_TEST_GITLAB");
+        if (endpoint.isEmpty())
+            QSKIP("Run the local HTTPS fixture to exercise a self-hosted GitLab endpoint");
+        const auto instance = GitLabProvider::instanceUrl(endpoint);
+        const GitLabProvider provider(instance);
+        HostingTransport transport(instance, true);
+        const QString token = "glpat-synthetic_fixture_only";
+        auto serve = [&](HostingTransport &network, const HostingRequest &request) {
+            HostingReply reply;
+            bool finished = false;
+            QEventLoop loop;
+            QTimer::singleShot(22000, &loop, &QEventLoop::quit);
+            network.send(request, token, [&](const HostingReply &response) {
+                reply = response;
+                finished = true;
+                loop.quit();
+            });
+            if (!finished)
+                loop.exec();
+            return reply;
+        };
+        const auto user = provider.request(HostingAction::Account);
+        const auto account = serve(transport, user);
+        if (qEnvironmentVariableIsSet("GITLANE_TEST_GITLAB_UNTRUSTED")) {
+            QVERIFY(account.tlsError);
+            QCOMPARE(account.status, 0);
+            QVERIFY(provider.decode(HostingAction::Account, user, account).error.contains("TLS"));
+            return;
+        }
+        QCOMPARE(provider.decode(HostingAction::Account, user, account).data.value("login").toString(), QString("fixture"));
+        const auto repository = QStringLiteral("group/sub/project");
+        const auto metadata = provider.request(HostingAction::Repository, repository);
+        const auto project = provider.decode(HostingAction::Repository, metadata, serve(transport, metadata));
+        QVERIFY2(project.error.isEmpty(), qPrintable(project.error));
+        QCOMPARE(project.data.value("cloneUrl").toString(), endpoint + '/' + repository + ".git");
+        const auto list = provider.request(HostingAction::Pulls, repository);
+        QCOMPARE(provider.decode(HostingAction::Pulls, list, serve(transport, list)).data.value("items").toList().size(), 1);
+        const auto view = provider.request(HostingAction::Pull, repository, "7");
+        QCOMPARE(provider.decode(HostingAction::Pull, view, serve(transport, view)).data.value("number").toInt(), 7);
+        const auto create = provider.request(HostingAction::Create, repository, {}, 1,
+            {{"title", "Fixture"}, {"head", "topic"}, {"base", "main"}, {"body", "Refs #2"}});
+        QCOMPARE(serve(transport, create).status, 201);
+        auto redirect = user;
+        redirect.url.setPath(instance.path() + "/api/v4/redirect");
+        QCOMPARE(serve(transport, redirect).status, 302);
+        auto outside = user;
+        outside.url.setPort(instance.port() == 65535 ? 65534 : instance.port() + 1);
+        QCOMPARE(serve(transport, outside).status, 0);
+        auto otherTenant = user;
+        otherTenant.url.setPath("/other/api/v4/user");
+        QCOMPARE(serve(transport, otherTenant).status, 0);
+        auto traversal = user;
+        traversal.url.setPath(instance.path() + "/api/v4/../../../other/api/v4/user");
+        QCOMPARE(serve(transport, traversal).status, 0);
     }
 
     void linksPinnedLibgit2()

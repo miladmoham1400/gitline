@@ -6,6 +6,10 @@ FocusScope {
     property var theme
     property var controller
     property var remote: ({})
+    property bool gitLab: false
+    readonly property string providerName: gitLab ? "GitLab" : "GitHub"
+    readonly property string marker: gitLab ? "!" : "#"
+    readonly property bool instanceApplied: !gitLab || instance.text.trim().length === 0
     property bool composing: false
     property bool confirming: false
     property bool awaitingCreation: false
@@ -14,7 +18,19 @@ FocusScope {
     readonly property var pull: state.pull || ({})
     readonly property bool ready: !state.busy
     signal closed()
-    onVisibleChanged: if (!visible) { token.text = ""; confirming = false }
+    onVisibleChanged: if (!visible) {
+        token.text = ""
+        instance.text = ""
+        repositoryName.text = ""
+        destination.text = ""
+        confirming = false
+        composing = false
+        awaitingCreation = false
+        prTitle.text = ""
+        prHead.text = ""
+        prBody.text = ""
+        prIssues.text = ""
+    }
 
     function focusPanel() {
         forceActiveFocus()
@@ -58,7 +74,7 @@ FocusScope {
 
         RowLayout {
             Layout.fillWidth: true
-            Text { text: qsTr("GitHub"); color: theme.text; font.pixelSize: theme.heading; font.bold: true }
+            Text { text: panel.providerName; color: theme.text; font.pixelSize: theme.heading; font.bold: true }
             Item { Layout.fillWidth: true }
             Text {
                 visible: !!panel.state.account
@@ -80,6 +96,34 @@ FocusScope {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: panel.gitLab && !panel.composing
+            ToolField {
+                id: instance
+                objectName: "hostingInstance"
+                Layout.fillWidth: true
+                theme: panel.theme
+                hint: panel.state.instance || "https://gitlab.com"
+                maximumLength: 600
+                onAccepted: if (setInstance.enabled) setInstance.triggered()
+            }
+            ShellButton {
+                id: setInstance
+                theme: panel.theme
+                enabled: panel.ready && !panel.instanceApplied
+                label: qsTr("Use instance")
+                onTriggered: {
+                    token.text = ""
+                    if (controller.configureInstance(instance.text)) {
+                        instance.text = ""
+                        repositoryName.text = ""
+                        destination.text = ""
+                    }
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
             visible: !panel.state.account && !panel.composing
             ToolField {
                 id: token
@@ -89,7 +133,7 @@ FocusScope {
                 echoMode: TextInput.Password
                 maximumLength: 512
                 function submit() {
-                    if (!panel.ready || text.length === 0) return
+                    if (!panel.ready || !panel.instanceApplied || text.length === 0) return
                     var candidate = text
                     text = ""
                     controller.connectToken(candidate)
@@ -98,7 +142,7 @@ FocusScope {
             }
             ShellButton {
                 theme: panel.theme
-                enabled: panel.ready && token.text.length > 0
+                enabled: panel.ready && panel.instanceApplied && token.text.length > 0
                 label: qsTr("Connect")
                 onTriggered: token.submit()
             }
@@ -111,13 +155,13 @@ FocusScope {
                 id: repositoryName
                 Layout.fillWidth: true
                 theme: panel.theme
-                hint: qsTr("owner/repository or GitHub URL")
-                maximumLength: 240
-                onAccepted: if (panel.ready) controller.selectRepository(text)
+                hint: panel.gitLab ? qsTr("namespace/project or GitLab URL") : qsTr("owner/repository or GitHub URL")
+                maximumLength: panel.gitLab ? 1200 : 240
+                onAccepted: if (panel.ready && panel.instanceApplied) controller.selectRepository(text)
             }
             ShellButton {
                 theme: panel.theme
-                enabled: panel.ready && repositoryName.text.length > 0
+                enabled: panel.ready && panel.instanceApplied && repositoryName.text.length > 0
                 label: qsTr("Open repository")
                 onTriggered: controller.selectRepository(repositoryName.text)
             }
@@ -145,7 +189,7 @@ FocusScope {
             ShellButton {
                 theme: panel.theme
                 objectName: "gitHubClone"
-                enabled: panel.ready && !!panel.remote.git && !panel.remote.busy && destination.text.trim().length > 0
+                enabled: panel.ready && panel.instanceApplied && !!panel.remote.git && !panel.remote.busy && destination.text.trim().length > 0
                 label: qsTr("Clone")
                 onTriggered: controller.clone(destination.text)
             }
@@ -182,9 +226,17 @@ FocusScope {
                         onTriggered: controller.listPulls("closed", 1)
                     }
                     ShellButton {
-                        theme: panel.theme; enabled: panel.ready && !!panel.state.account
+                        theme: panel.theme; enabled: panel.ready
+                        visible: panel.gitLab
+                        label: panel.state.filter === "merged" ? qsTr("Merged •") : qsTr("Merged")
+                        onTriggered: controller.listPulls("merged", 1)
+                    }
+                }
+                RowLayout {
+                    ShellButton {
+                        theme: panel.theme; enabled: panel.ready && panel.instanceApplied && !!panel.state.account
                         objectName: "newGitHubPull"
-                        label: qsTr("New PR")
+                        label: panel.gitLab ? qsTr("New MR") : qsTr("New PR")
                         onTriggered: { closeButton.forceActiveFocus(); prBase.text = panel.repository.base || ""; panel.composing = true; prTitle.focusInput() }
                     }
                 }
@@ -199,13 +251,13 @@ FocusScope {
                         width: ListView.view.width
                         elideLabel: true
                         enabled: panel.ready
-                        label: "#" + modelData.number + "  " + modelData.title
+                        label: panel.marker + modelData.number + "  " + modelData.title
                         onTriggered: controller.openPull(modelData.number)
                     }
                     Text {
                         anchors.centerIn: parent
                         visible: parent.count === 0
-                        text: qsTr("No pull requests on this page.")
+                        text: panel.gitLab ? qsTr("No merge requests on this page.") : qsTr("No pull requests on this page.")
                         color: theme.muted
                     }
                 }
@@ -240,7 +292,8 @@ FocusScope {
 
                     Text {
                         width: parent.width
-                        text: panel.pull.number ? "#" + panel.pull.number + " " + panel.pull.title : qsTr("Select a pull request")
+                        text: panel.pull.number ? panel.marker + panel.pull.number + " " + panel.pull.title
+                                                : panel.gitLab ? qsTr("Select a merge request") : qsTr("Select a pull request")
                         color: theme.text
                         font.bold: true
                         font.pixelSize: theme.body
@@ -253,6 +306,14 @@ FocusScope {
                         text: panel.pull.number ? panel.pull.state + " · " + panel.pull.author + "\n" + panel.pull.head + " → " + panel.pull.base : ""
                         textFormat: Text.PlainText
                         color: theme.muted
+                        wrapMode: Text.Wrap
+                    }
+                    Text {
+                        width: parent.width
+                        visible: panel.gitLab && (!!panel.pull.pipeline || !!panel.pull.mergeStatus)
+                        color: theme.muted
+                        text: [panel.pull.pipeline, panel.pull.mergeStatus].filter(function(value) { return !!value }).join(" · ")
+                        textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                     }
                     Text {
@@ -279,8 +340,8 @@ FocusScope {
                         width: parent.width
                         visible: !!panel.pull.number
                         spacing: 5
-                        ShellButton { theme: panel.theme; enabled: panel.ready; label: qsTr("Checks"); onTriggered: controller.loadRelated("checks", 1) }
-                        ShellButton { theme: panel.theme; enabled: panel.ready; label: qsTr("Statuses"); onTriggered: controller.loadRelated("statuses", 1) }
+                        ShellButton { theme: panel.theme; enabled: panel.ready; label: panel.gitLab ? qsTr("Commit status") : qsTr("Checks"); onTriggered: controller.loadRelated("checks", 1) }
+                        ShellButton { theme: panel.theme; enabled: panel.ready; visible: !panel.gitLab; label: qsTr("Statuses"); onTriggered: controller.loadRelated("statuses", 1) }
                         ShellButton { theme: panel.theme; enabled: panel.ready; label: qsTr("Review comments"); onTriggered: controller.loadRelated("comments", 1) }
                     }
                     Text {
@@ -293,7 +354,7 @@ FocusScope {
                         Text {
                             width: detailContents.width
                             text: modelData.name ? modelData.name + " · " + modelData.status :
-                                                     modelData.author + " · " + modelData.path + (modelData.line ? ":" + modelData.line : "") + "\n" + modelData.body
+                                                     modelData.author + (modelData.path ? " · " + modelData.path : "") + (modelData.line ? ":" + modelData.line : "") + "\n" + modelData.body
                             textFormat: Text.PlainText
                             color: theme.text
                             wrapMode: Text.Wrap
@@ -324,7 +385,7 @@ FocusScope {
 
             Text {
                 Layout.fillWidth: true
-                text: qsTr("New pull request in %1").arg(panel.repository.name || "")
+                text: (panel.gitLab ? qsTr("New merge request in %1") : qsTr("New pull request in %1")).arg(panel.repository.name || "")
                 color: theme.text
                 font.bold: true
                 textFormat: Text.PlainText
@@ -359,7 +420,7 @@ FocusScope {
             Text {
                 Layout.fillWidth: true
                 visible: panel.confirming
-                text: qsTr("Publish this pull request to %1?").arg(panel.repository.name || "")
+                text: (panel.gitLab ? qsTr("Publish this merge request to %1?") : qsTr("Publish this pull request to %1?")).arg(panel.repository.name || "")
                 textFormat: Text.PlainText
                 color: theme.text
             }
@@ -372,7 +433,8 @@ FocusScope {
                     theme: panel.theme
                     objectName: "publishGitHubPull"
                     enabled: panel.ready && prTitle.text.trim() !== "" && prHead.text.trim() !== "" && prBase.text.trim() !== ""
-                    label: panel.confirming ? qsTr("Publish pull request") : qsTr("Review publication")
+                    label: panel.confirming ? (panel.gitLab ? qsTr("Publish merge request") : qsTr("Publish pull request"))
+                                             : qsTr("Review publication")
                     onTriggered: {
                         if (!panel.confirming) { panel.confirming = true; return }
                         panel.confirming = false

@@ -30,7 +30,7 @@ Item {
         function clone(path) { clonePath = path }
     }
 
-    GitLane.GitHubPanel {
+    GitLane.HostingPanel {
         id: panel
         anchors.fill: parent
         theme: theme

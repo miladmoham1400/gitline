@@ -2,7 +2,8 @@
     <qresource prefix="/">
         <file>Main.qml</file>
         <file>Shell.qml</file>
-        <file>GitHubPanel.qml</file>
+        <file>HostingPanel.qml</file>
+        <file>AttentionPanel.qml</file>
         <file>Workspace.qml</file>
         <file>RepositoryBar.qml</file>
         <file>RemotePanel.qml</file>

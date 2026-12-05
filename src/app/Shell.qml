@@ -22,6 +22,16 @@ Rectangle {
     property bool paletteOpen: false
     property bool preferencesOpen: false
     property bool hostingOpen: false
+    property bool usingGitLab: false
+    property bool attentionOpen: false
+    readonly property var githubController: historyController ? historyController.hosting : null
+    readonly property var gitlabController: historyController ? historyController.gitLabHosting : null
+
+    function openHosting(gitLab) {
+        usingGitLab = gitLab
+        hostingOpen = true
+        hostingPanel.focusPanel()
+    }
     property var previousFocus
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
@@ -118,7 +128,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen && !shell.attentionOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -209,7 +219,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen
         spacing: 0
 
         Rectangle {
@@ -219,9 +229,9 @@ Rectangle {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: theme.gutter
-                anchors.rightMargin: theme.gutter
-                spacing: theme.gap
+                anchors.leftMargin: shell.compact ? 12 : theme.gutter
+                anchors.rightMargin: shell.compact ? 12 : theme.gutter
+                spacing: shell.compact ? 6 : theme.gap
 
                 Rectangle {
                     Layout.preferredWidth: 34
@@ -242,10 +252,16 @@ Rectangle {
                     font.bold: true
                 }
 
-                Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 24; color: theme.line }
+                Rectangle {
+                    visible: !shell.compact || !shell.gitlabController
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 24
+                    color: theme.line
+                }
 
                 Text {
                     text: shell.designPreview ? qsTr("atlas-desktop") : qsTr("Workspace")
+                    visible: !shell.compact || !shell.gitlabController
                     color: theme.muted
                     font.pixelSize: theme.body
                 }
@@ -263,9 +279,27 @@ Rectangle {
                     id: showGitHub
                     objectName: "showGitHub"
                     theme: theme
-                    visible: !shell.designPreview && !!shell.historyController && !!shell.historyController.hosting
+                    visible: !shell.designPreview && !!shell.githubController
                     label: qsTr("GitHub")
-                    onTriggered: { shell.hostingOpen = true; github.focusPanel() }
+                    onTriggered: shell.openHosting(false)
+                }
+
+                ShellButton {
+                    id: showGitLab
+                    objectName: "showGitLab"
+                    theme: theme
+                    visible: !shell.designPreview && !!shell.gitlabController
+                    label: qsTr("GitLab")
+                    onTriggered: shell.openHosting(true)
+                }
+
+                ShellButton {
+                    id: showAttention
+                    objectName: "showAttention"
+                    theme: theme
+                    visible: !shell.designPreview && !!shell.gitlabController
+                    label: qsTr("Attention")
+                    onTriggered: { shell.attentionOpen = true; attentionPanel.focusPanel() }
                 }
 
                 ShellButton {
@@ -801,15 +835,38 @@ Rectangle {
         onClosed: { shell.forceActiveFocus(); shell.preferencesOpen = false }
     }
 
-    GitHubPanel {
-        id: github
+    HostingPanel {
+        id: hostingPanel
         anchors.fill: parent
         z: 22
         visible: shell.hostingOpen
         theme: theme
-        controller: shell.historyController ? shell.historyController.hosting : null
+        gitLab: shell.usingGitLab
+        controller: gitLab ? shell.gitlabController : shell.githubController
         remote: shell.remoteInfo
-        onClosed: { shell.hostingOpen = false; showGitHub.forceActiveFocus() }
+        onClosed: {
+            shell.hostingOpen = false
+            if (shell.attentionOpen) attentionPanel.forceActiveFocus()
+            else if (gitLab) showGitLab.forceActiveFocus()
+            else showGitHub.forceActiveFocus()
+        }
+    }
+
+    AttentionPanel {
+        id: attentionPanel
+        anchors.fill: parent
+        z: 21
+        visible: shell.attentionOpen
+        enabled: !shell.hostingOpen
+        theme: theme
+        github: shell.githubController
+        gitlab: shell.gitlabController
+        onClosed: { shell.attentionOpen = false; showAttention.forceActiveFocus() }
+        onItemRequested: {
+            var target = gitLab ? shell.gitlabController : shell.githubController
+            target.openAttention(repository, number)
+            shell.openHosting(gitLab)
+        }
     }
 
 }
