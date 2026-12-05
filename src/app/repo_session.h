@@ -21,6 +21,10 @@ struct RepoSession
     bool showingHiddenRefs = false;
     bool writingRef = false;
     bool writingHistory = false;
+    bool writingConflict = false;
+    bool conflictPending = false;
+    quint64 conflictRequest = 0;
+    std::shared_ptr<const ConflictPreview> conflict;
     bool undoingHistory = false;
     QString lastHistoryChange;
     bool undoingRef = false;

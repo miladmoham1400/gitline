@@ -64,6 +64,10 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
     Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
     Q_PROPERTY(QVariantMap historyHead READ historyHead NOTIFY startupChanged)
+    Q_PROPERTY(QStringList conflictPaths READ conflictPaths NOTIFY workingStatusChanged)
+    Q_PROPERTY(QVariantMap conflictDetails READ conflictDetails NOTIFY conflictChanged)
+    Q_PROPERTY(bool conflictPending READ conflictPending NOTIFY conflictChanged)
+    Q_PROPERTY(QString conflictOperation READ conflictOperation NOTIFY startupChanged)
     Q_PROPERTY(bool historyWritable READ historyWritable NOTIFY workingStatusChanged)
     Q_PROPERTY(bool historyCanUndo READ historyCanUndo NOTIFY workingStatusChanged)
     Q_PROPERTY(QString rangeBase READ rangeBase NOTIFY detailsChanged)
@@ -88,6 +92,15 @@ public:
     Q_INVOKABLE void runHistory(const QString &action, const QString &commit, const QString &source,
                                 const QString &expectedCommit, const QString &expectedBranch, int repositoryId);
     Q_INVOKABLE void undoHistory();
+    Q_INVOKABLE void openConflict(const QString &path);
+    Q_INVOKABLE QString conflictDraft(const QVariantList &choices) const;
+    Q_INVOKABLE void resolveConflict(int side, const QVariantList &choices, const QString &edited,
+                                    bool manual, const QString &destination);
+    Q_INVOKABLE void finishConflictOperation(bool abort);
+    QStringList conflictPaths() const;
+    QVariantMap conflictDetails() const;
+    bool conflictPending() const;
+    QString conflictOperation() const;
     Q_INVOKABLE void markRangeBase();
     Q_INVOKABLE void compareRange(bool enabled);
     QString rangeBase() const;
@@ -176,6 +189,7 @@ signals:
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
+    void conflictChanged();
     void remoteChanged();
     void patchChanged();
     void commitDraftChanged();

@@ -31,6 +31,7 @@ public:
     QStringList entries() const;
     bool restore(const QString &id, const QByteArray &observedState, unsigned &affected) const;
     QString lockPath() const;
+    QString worktreePath(const QString &relative) const;
 
 private:
     QJsonObject load(const QString &id) const;

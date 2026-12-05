@@ -128,6 +128,9 @@ RepositoryOperation operation(git_repository *repository)
     case GIT_REPOSITORY_STATE_CHERRYPICK:
     case GIT_REPOSITORY_STATE_CHERRYPICK_SEQUENCE:
         return RepositoryOperation::CherryPick;
+    case GIT_REPOSITORY_STATE_REVERT:
+    case GIT_REPOSITORY_STATE_REVERT_SEQUENCE:
+        return RepositoryOperation::Revert;
     default:
         return RepositoryOperation::Other;
     }

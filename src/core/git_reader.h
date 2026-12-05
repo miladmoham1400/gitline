@@ -18,7 +18,7 @@ struct RepositoryHead
 };
 
 enum class RefKind { Local, Remote, Tag, Stash };
-enum class RepositoryOperation { None, Merge, Rebase, CherryPick, Other };
+enum class RepositoryOperation { None, Merge, Rebase, CherryPick, Revert, Other };
 
 struct RepositoryRef
 {

@@ -36,9 +36,21 @@ public:
         connect(this, &QFileSystemWatcher::fileChanged, this, [this](const QString &file) { changed(file, false); });
         connect(this, &QFileSystemWatcher::directoryChanged, this, [this](const QString &dir) { changed(dir, true); });
         rebuild();
+        for (const auto &name : operationNames())
+            operationStamps_.insert(name, stamp(QFileInfo(name)));
         auto *poll = new QTimer(this);
         poll->setInterval(500);
         connect(poll, &QTimer::timeout, this, [this] {
+            bool operationChanged = false;
+            for (const auto &name : operationNames()) {
+                const auto now = stamp(QFileInfo(name));
+                if (operationStamps_.value(name) != now) {
+                    operationStamps_.insert(name, now);
+                    operationChanged = true;
+                }
+            }
+            if (operationChanged)
+                notify_({Head | Index, false, {}});
             const auto paths = missed_.keys();
             for (const auto &name : paths) {
                 const auto previous = missed_.find(name);
@@ -59,10 +71,15 @@ public:
     }
 
 private:
+    QStringList operationNames() const
+    {
+        return {git_ + "/MERGE_HEAD", git_ + "/CHERRY_PICK_HEAD", git_ + "/REVERT_HEAD",
+                git_ + "/sequencer", git_ + "/rebase-merge", git_ + "/rebase-apply"};
+    }
+
     QStringList metadataNames() const
     {
-        return {git_ + "/HEAD", git_ + "/index", git_ + "/MERGE_HEAD", git_ + "/CHERRY_PICK_HEAD",
-                git_ + "/rebase-merge", git_ + "/rebase-apply", common_ + "/packed-refs",
+        return operationNames() + QStringList{git_ + "/HEAD", git_ + "/index", common_ + "/packed-refs",
                 common_ + "/config", git_ + "/config.worktree", common_ + "/refs", common_ + "/refs/stash", common_ + "/logs/refs/stash"};
     }
 
@@ -197,7 +214,7 @@ private:
         // same snapshot. Reading Git status must not schedule another scan.
         const auto current = stamp(changedPath);
         const auto previous = observed_.constFind(item);
-        if (previous != observed_.cend() && *previous == current)
+        if (item != git_ && item != common_ && previous != observed_.cend() && *previous == current)
             return;
         if (changedPath.exists())
             observed_.insert(item, current);
@@ -248,6 +265,7 @@ private:
     };
     QHash<QString, Stamp> stamps_;
     QHash<QString, Stamp> observed_;
+    QHash<QString, Stamp> operationStamps_;
     QHash<QString, MissedWatch> missed_;
 };
 
@@ -255,8 +273,9 @@ RefreshResult scanRepository(const RepositoryRefresh::Snapshot &baseline, const 
 {
     RefreshResult result;
     bool resetStatus = request.scopes & Index;
-    if (request.scopes & (Head | Refs)) {
-        result.metadata = core::readRepository(baseline->directory, baseline.get(), request.scopes & Head,
+    if (request.scopes & (Head | Refs | Index)) {
+        // An external operation can replace the index and its operation marker in the same notification burst.
+        result.metadata = core::readRepository(baseline->directory, baseline.get(), request.scopes & (Head | Index),
                                                request.scopes & Refs);
         if (!result.metadata)
             result.failed = true;

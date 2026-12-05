@@ -221,6 +221,11 @@ QString GitRecovery::lockPath() const
     return !directory.isEmpty() && QDir().mkpath(directory) ? QDir(directory).filePath("writer.lock") : QString{};
 }
 
+QString GitRecovery::worktreePath(const QString &relative) const
+{
+    return pathInTree(target_, relative, true);
+}
+
 QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, const QStringList &refs,
                                  bool branchConfig, bool historyState) const
 {
@@ -524,7 +529,7 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
         qint64 budget = RecoverySnapshotLimit;
         const bool unchanged = fileState(destination, budget) == newFiles.value(it.key()).toObject();
         if (unchanged)
-            affected |= worktree ? Worktree : it.key() == "HEAD" ? Head : it.key() == "config" ? Refs : Index;
+            affected |= worktree ? Worktree : it.key() == "config" ? Refs : it.key() == "index" ? Index : Head;
         const bool makeParent = worktree && historyState && it.value().toObject().value("present").toBool();
         const bool saved = unchanged && (!makeParent || QDir().mkpath(QFileInfo(destination).absolutePath()))
             && restoreFile(destination, it.value().toObject());
