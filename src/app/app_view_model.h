@@ -64,6 +64,10 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
     Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
     Q_PROPERTY(QVariantMap historyHead READ historyHead NOTIFY startupChanged)
+    Q_PROPERTY(QVariantMap productivityPreferences READ productivityPreferences NOTIFY productivityChanged)
+    Q_PROPERTY(QVariantList availableCommands READ availableCommands NOTIFY commandsChanged)
+    Q_PROPERTY(QVariantMap fileInvestigation READ fileInvestigation NOTIFY fileInvestigationChanged)
+    Q_PROPERTY(QString currentFilePath READ currentFilePath NOTIFY commandsChanged)
     Q_PROPERTY(QVariantMap repositoryTools READ repositoryTools NOTIFY repositoryToolsChanged)
     Q_PROPERTY(QVariantList recoveryRows READ recoveryRows NOTIFY recoveryChanged)
     Q_PROPERTY(QVariantMap recoveryReview READ recoveryReview NOTIFY recoveryChanged)
@@ -97,6 +101,17 @@ public:
     Q_INVOKABLE void openChangedFile(int row);
     Q_INVOKABLE void runHistory(const QString &action, const QString &commit, const QString &source,
                                 const QString &expectedCommit, const QString &expectedBranch, int repositoryId);
+    QVariantMap productivityPreferences() const;
+    QVariantList availableCommands() const;
+    QVariantMap fileInvestigation() const;
+    QString currentFilePath() const;
+    Q_INVOKABLE QVariantList findCommands(const QString &query) const;
+    Q_INVOKABLE void executeProductivityCommand(const QString &id);
+    Q_INVOKABLE bool editProductivity(const QString &scope, const QString &field, const QString &value,
+                                      const QString &command = {});
+    Q_INVOKABLE void inspectFile(const QString &mode, const QString &path, const QString &revision = {});
+    Q_INVOKABLE QVariantMap previewFlow(const QString &mode, const QString &type, const QString &name) const;
+    Q_INVOKABLE void executeFlow(const QVariantMap &preview);
     Q_INVOKABLE void refreshRepositoryTools();
     Q_INVOKABLE void runRepositoryAction(const QString &action, const QString &value = {},
                                         const QString &option = {}, bool flag = false);
@@ -210,6 +225,10 @@ signals:
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
+    void productivityChanged();
+    void commandsChanged();
+    void fileInvestigationChanged();
+    void openProductivityView(const QString &id);
     void conflictChanged();
     void repositoryToolsChanged();
     void recoveryChanged();
@@ -267,6 +286,9 @@ private:
     QString remoteCloneDestination_;
     bool remoteError_ = false;
     bool gitProbeDone_ = false;
+    QJsonObject productivity_;
+    bool productivityBusy_ = false;
+    QString productivityFeedback_;
     bool gitAvailable_ = false;
     bool gitWorktrees_ = false;
     bool gitSparseCheckout_ = false;

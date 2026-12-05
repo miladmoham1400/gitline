@@ -5,6 +5,9 @@ Rectangle {
     property var theme
     property string hint
     property alias text: input.text
+    readonly property bool hasInputFocus: input.activeFocus
+    signal accepted()
+    function focusInput() { input.forceActiveFocus() }
     color: theme.surface
     border.color: input.activeFocus ? theme.accent : theme.line
     implicitHeight: 33
@@ -17,6 +20,7 @@ Rectangle {
         activeFocusOnTab: true
         selectByMouse: true
         Accessible.name: field.hint
+        onAccepted: field.accepted()
     }
     Text {
         anchors.fill: input

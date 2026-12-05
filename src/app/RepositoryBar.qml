@@ -3,6 +3,7 @@ import QtQuick.Layouts 1.14
 
 Rectangle {
     id: bar
+    function focusPath() { pathInput.forceActiveFocus() }
     property var theme
     property var tabs: []
     property int activeId: 0

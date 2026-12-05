@@ -4,6 +4,9 @@ import GitLane 1.0
 
 Item {
     id: history
+    function focusSearch() { searchInput.forceActiveFocus() }
+    function openCommitActions() { detailsPane.showingActions = true }
+    signal investigateRequested(string mode, string path)
     property var historyController
     property bool displayWriteFeedback: false
     property var theme
@@ -325,9 +328,11 @@ Item {
             Layout.fillHeight: true
             theme: history.theme
             diff: history.diffModel
+            onInvestigateRequested: history.investigateRequested(mode, path)
         }
 
         CommitDetailsPane {
+            id: detailsPane
             visible: history.selectedCommit.length > 0
             Layout.fillWidth: !history.wide
             Layout.fillHeight: history.wide

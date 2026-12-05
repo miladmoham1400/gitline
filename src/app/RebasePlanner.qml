@@ -4,6 +4,7 @@ import QtQuick.Layouts 1.14
 Rectangle {
     id: planner
     property var theme
+    property var upstreams: []
     property var controller
     property var preview: controller ? controller.rebasePreview : ({})
     property bool interactive: false
@@ -118,6 +119,20 @@ Rectangle {
             wrapMode: Text.Wrap
             color: theme.muted
             font.pixelSize: theme.small
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            visible: !planner.preview.pending && (!planner.preview.head || !!planner.preview.error || planner.stale)
+            spacing: 4
+            Repeater {
+                model: planner.upstreams
+                ShellButton {
+                    theme: planner.theme
+                    label: modelData.name
+                    onTriggered: planner.controller.previewRebase((modelData.local ? "refs/heads/" : "refs/remotes/") + modelData.name)
+                }
+            }
         }
 
         ShellButton {

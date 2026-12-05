@@ -1,5 +1,8 @@
 #include "app_view_model.h"
 
+#include "file_investigation.h"
+#include "productivity_settings.h"
+
 #include "commit_details.h"
 #include "commit_graph.h"
 #include "git_backend_version.h"
@@ -10,6 +13,7 @@
 #include "repo_settings.h"
 #include "working_status.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QTimer>
 #include <QDir>
@@ -206,6 +210,12 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
             if (session->id == activeId_)
                 emit recoveryChanged();
         });
+    connect(this, &AppViewModel::startupChanged, this, &AppViewModel::commandsChanged);
+    connect(this, &AppViewModel::workingStatusChanged, this, &AppViewModel::commandsChanged);
+    connect(this, &AppViewModel::graphChanged, this, &AppViewModel::commandsChanged);
+    connect(this, &AppViewModel::detailsChanged, this, &AppViewModel::commandsChanged);
+    connect(this, &AppViewModel::productivityChanged, this, &AppViewModel::commandsChanged);
+    connect(&diff_, &DiffModel::changed, this, &AppViewModel::commandsChanged);
     connect(&writes_, &GitWriteQueue::recoveryInspected, this, &AppViewModel::recoveryInspected);
     connect(&writes_, &GitWriteQueue::recoveryListed, this, &AppViewModel::recoveryListed);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
@@ -246,6 +256,13 @@ QString AppViewModel::backendVersion() const
 
 void AppViewModel::initialize(const QStringList &repositoryPaths, const QString &gitOverride)
 {
+    QMetaObject::invokeMethod(worker_, [this] {
+        const auto data = readJsonSettings({}).value("productivity").toObject();
+        QMetaObject::invokeMethod(this, [this, data] {
+            productivity_ = data;
+            emit productivityChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
     graphGitExecutable_ = gitOverride.isEmpty() ? configuredGitExecutable() : gitOverride;
     for (const auto &path : repositoryPaths)
         openRepository(path);
@@ -301,6 +318,8 @@ void AppViewModel::openRepository(const QString &path)
     sessions_.push_back(std::move(session));
     activeId_ = id;
     emit conflictChanged();
+    emit productivityChanged();
+    emit fileInvestigationChanged();
     emit repositoryToolsChanged();
     emit rebaseChanged();
     emit recoveryChanged();
@@ -323,12 +342,14 @@ void AppViewModel::openRepository(const QString &path)
         WriteTarget writeTarget;
         bool sidebarVisible = true;
         QStringList pinned, hidden;
+        QJsonObject productivity;
         if (snapshot) {
             const QFileInfo directory(QString::fromUtf8(snapshot->directory.c_str()));
             settingsKey = directory.canonicalFilePath();
             if (settingsKey.isEmpty())
                 settingsKey = directory.absoluteFilePath();
             sidebarVisible = repositorySidebarVisible(settingsKey);
+            productivity = readJsonSettings(settingsKey).value("productivity").toObject();
             pinned = repositoryRefPreference(settingsKey, "pinnedRefs");
             hidden = repositoryRefPreference(settingsKey, "hiddenRefs");
             writeTarget = WriteTarget::fromPaths(QString::fromUtf8(snapshot->directory.c_str()),
@@ -337,7 +358,7 @@ void AppViewModel::openRepository(const QString &path)
         } else {
             logGitEvent(GitLogEvent::RepositoryUnavailable);
         }
-        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible, writeTarget, pinned, hidden] {
+        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible, writeTarget, pinned, hidden, productivity] {
             auto session = findSession(sessions_, id);
             if (session == sessions_.end())
                 return;
@@ -345,6 +366,8 @@ void AppViewModel::openRepository(const QString &path)
             session->snapshot = snapshot;
             session->loading = false;
             session->settingsKey = settingsKey;
+            session->productivity = productivity;
+            if (id == activeId_) emit productivityChanged();
             session->writeTarget = writeTarget;
             session->sidebarVisible = sidebarVisible;
             session->pinnedRefs = pinned;
@@ -368,6 +391,8 @@ void AppViewModel::activateRepository(int id)
         return;
     activeId_ = id;
     emit conflictChanged();
+    emit productivityChanged();
+    emit fileInvestigationChanged();
     emit repositoryToolsChanged();
     emit rebaseChanged();
     emit recoveryChanged();
@@ -402,6 +427,8 @@ void AppViewModel::closeRepository(int id)
     emit startupChanged();
     if (active) {
         emit conflictChanged();
+        emit productivityChanged();
+        emit fileInvestigationChanged();
         emit repositoryToolsChanged();
         emit rebaseChanged();
         emit recoveryChanged();
@@ -1175,6 +1202,333 @@ void AppViewModel::runRebase(bool interactive, const QVariantList &items)
     session->rebase.reset();
     emit rebaseChanged();
     submitChangesPlan(plan, false);
+}
+
+QVariantMap AppViewModel::productivityPreferences() const
+{
+    const auto *session = activeSession();
+    const auto overrides = session ? session->productivity : QJsonObject{};
+    auto result = effectiveProductivity(productivity_, overrides).toVariantMap();
+    result.insert("global", effectiveProductivity(productivity_, {}).toVariantMap());
+    result.insert("repositoryAvailable", session && !session->settingsKey.isEmpty());
+    result.insert("repositoryTheme", overrides.value("theme").toString());
+    result.insert("repositoryPrimary", overrides.value("primaryBranch").toString());
+    result.insert("repositoryDevelopment", overrides.value("developmentBranch").toString());
+    result.insert("repositoryShortcuts", overrides.value("shortcuts").toObject().toVariantMap());
+    result.insert("busy", productivityBusy_);
+    result.insert("feedback", productivityFeedback_);
+    return result;
+}
+
+bool AppViewModel::editProductivity(const QString &scope, const QString &field, const QString &value,
+                                    const QString &command)
+{
+    const bool repoScope = scope == "repository";
+    const auto *session = activeSession();
+    if (productivityBusy_ || (scope != "global" && !repoScope) || (repoScope && (!session || session->settingsKey.isEmpty())))
+        return false;
+    auto global = productivity_;
+    auto local = session ? session->productivity : QJsonObject{};
+    auto profiles = global.value("profiles").toObject();
+    const auto profileName = effectiveProductivity(global, {}).value("profile").toString();
+    auto profile = profiles.value(profileName).toObject();
+    auto &target = repoScope ? local : profile;
+    const auto fail = [&](const QString &message) {
+        productivityFeedback_ = message;
+        emit productivityChanged();
+        return false;
+    };
+    if (field == "createProfile") {
+        if (repoScope || !validProfileName(value) || value.compare("Default", Qt::CaseInsensitive) == 0
+            || profiles.size() >= 24 || profiles.keys().contains(value, Qt::CaseInsensitive))
+            return fail(tr("Enter a unique profile name using up to 40 letters, numbers, spaces, underscores, or hyphens."));
+        profiles.insert(value, profile);
+        global.insert("profiles", profiles);
+        global.insert("activeProfile", value);
+    } else if (field == "profile") {
+        if ((!repoScope || !value.isEmpty()) && value != "Default" && !profiles.contains(value))
+            return fail(tr("Choose an existing profile."));
+        if (repoScope) {
+            if (value.isEmpty()) local.remove("profile");
+            else local.insert("profile", value);
+        } else {
+            global.insert("activeProfile", value);
+        }
+    } else if (field == "reset" && repoScope) {
+        local = {};
+    } else {
+        if (field == "theme") {
+            if (!validTheme(value) && !(repoScope && value.isEmpty()))
+                return fail(tr("Choose an available theme."));
+            if (value.isEmpty()) target.remove(field);
+            else target.insert(field, value);
+        } else if (field == "primaryBranch" || field == "developmentBranch") {
+            if (!(repoScope && value.isEmpty()) && !core::validLocalRefName(value.toStdString(), false))
+                return fail(tr("Enter a valid local branch name."));
+            if (value.isEmpty()) target.remove(field);
+            else target.insert(field, value);
+        } else if (field == "shortcut" || field == "inheritShortcut") {
+            const auto &commands = productivityCommands();
+            const auto found = std::find_if(commands.cbegin(), commands.cend(), [&](const ProductivityCommand &entry) {
+                return command == QString::fromLatin1(entry.id);
+            });
+            if (found == commands.cend())
+                return false;
+            const auto normalized = normalizeShortcut(value);
+            if (!value.trimmed().isEmpty() && normalized.isEmpty())
+                return fail(tr("Enter a single shortcut with Ctrl, Alt, or Meta, or use a function key."));
+            const auto owner = shortcutOwner(effectiveProductivity(global, repoScope ? local : QJsonObject{}), normalized, command);
+            if (field == "shortcut" && !owner.isEmpty()) {
+                const auto existing = std::find_if(commands.cbegin(), commands.cend(), [&](const ProductivityCommand &entry) {
+                    return owner == QString::fromLatin1(entry.id);
+                });
+                return fail(tr("%1 is already assigned to %2.").arg(normalized,
+                    QCoreApplication::translate("Productivity", existing->title)));
+            }
+            auto shortcuts = target.value("shortcuts").toObject();
+            if (field == "inheritShortcut")
+                shortcuts.remove(command);
+            else
+                shortcuts.insert(command, normalized);
+            target.insert("shortcuts", shortcuts);
+        } else {
+            return false;
+        }
+        if (!repoScope) {
+            profiles.insert(profileName, profile);
+            global.insert("profiles", profiles);
+        }
+    }
+
+    const auto id = session ? session->id : 0;
+    const auto key = repoScope ? session->settingsKey : QString{};
+    const auto data = repoScope ? local : global;
+    productivityBusy_ = true;
+    productivityFeedback_.clear();
+    emit productivityChanged();
+    QMetaObject::invokeMethod(worker_, [this, id, key, repoScope, data] {
+        const bool saved = updateJsonSetting(key, "productivity", data);
+        QMetaObject::invokeMethod(this, [this, id, repoScope, data, saved] {
+            productivityBusy_ = false;
+            if (saved) {
+                if (repoScope) {
+                    auto session = findSession(sessions_, id);
+                    if (session != sessions_.end())
+                        session->productivity = data;
+                } else {
+                    productivity_ = data;
+                }
+            } else {
+                productivityFeedback_ = tr("Settings could not be saved.");
+            }
+            emit productivityChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+    return true;
+}
+
+QVariantList AppViewModel::availableCommands() const
+{
+    const auto *session = activeSession();
+    const auto prefs = effectiveProductivity(productivity_, session ? session->productivity : QJsonObject{});
+    const auto shortcuts = prefs.value("shortcuts").toObject();
+    const bool repository = session && session->snapshot;
+    const bool hasHead = repository && !session->snapshot->head.id.empty();
+    QVariantList result;
+    for (const auto &command : productivityCommands()) {
+        const QString id = QString::fromLatin1(command.id);
+        bool enabled = repository;
+        if (id == "open" || id == "preferences" || id == "palette")
+            enabled = true;
+        else if (id == "clone")
+            enabled = gitAvailable_;
+        else if (id == "rebase")
+            enabled = hasHead && historyWritable() && session->snapshot->head.state == core::HeadState::Branch;
+        else if (id == "stage" || id == "commit")
+            enabled = changesWritable();
+        else if (id == "mark-base" || id == "compare-range")
+            enabled = session && !session->selectedCommit.isEmpty()
+                && (id == "mark-base" || (!session->rangeBase.isEmpty() && session->rangeBase != session->selectedCommit));
+        else if (id == "undo-history")
+            enabled = changesWritable() && historyCanUndo();
+        else if (id == "close")
+            enabled = session != nullptr;
+        else if (id == "next")
+            enabled = sessions_.size() > 1;
+        else if (id == "branch" || id == "tag" || id == "flow")
+            enabled = hasHead && changesWritable();
+        else if (id == "blame")
+            enabled = hasHead;
+        else if (id == "file-history")
+            enabled = hasHead && gitAvailable_;
+        else if (id == "commit-actions")
+            enabled = session && session->details && !session->selectedCommit.isEmpty();
+        else if (id == "conflicts" || id == "continue")
+            enabled = repository && (!conflictPaths().isEmpty() || !conflictOperation().isEmpty());
+        else if (id == "older")
+            enabled = graphCanGoOlder();
+        else if (id == "newer")
+            enabled = graphCanGoNewer();
+        result << QVariantMap{{"id", id}, {"title", QCoreApplication::translate("Productivity", command.title)},
+            {"keywords", QString::fromLatin1(command.keywords)}, {"enabled", enabled}, {"shortcut", shortcuts.value(id).toString()}};
+    }
+    return result;
+}
+
+QVariantList AppViewModel::findCommands(const QString &query) const
+{
+    QVariantList results;
+    QVector<QPair<int, QVariant>> ranked;
+    for (const auto &entry : availableCommands()) {
+        const auto row = entry.toMap();
+        if (!row.value("enabled").toBool() || row.value("id").toString() == "palette")
+            continue;
+        const auto title = commandMatch(row.value("title").toString(), query);
+        const auto aliases = commandMatch(row.value("keywords").toString(), query);
+        if (title >= 0 || aliases >= 0)
+            ranked.append({qMax(title < 0 ? -1 : title * 2, aliases), entry});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    for (const auto &entry : ranked)
+        results << entry.second;
+    return results;
+}
+
+void AppViewModel::executeProductivityCommand(const QString &id)
+{
+    const auto commands = availableCommands();
+    const bool enabled = std::any_of(commands.cbegin(), commands.cend(), [&](const QVariant &entry) {
+        const auto command = entry.toMap();
+        return command.value("id").toString() == id && command.value("enabled").toBool();
+    });
+    if (!enabled)
+        return;
+    if (id == "close") {
+        closeRepository(activeId_);
+    } else if (id == "next") {
+        const auto current = findSession(sessions_, activeId_);
+        const auto next = current == sessions_.end() ? sessions_.begin() : std::next(current);
+        activateRepository((next == sessions_.end() ? sessions_.begin() : next)->id);
+    } else if (id == "refs") {
+        toggleSidebar();
+    } else if (id == "older") {
+        showOlderGraphPage();
+    } else if (id == "newer") {
+        showNewerGraphPage();
+    } else if (id == "undo-history") {
+        undoHistory();
+    } else {
+        emit openProductivityView(id);
+    }
+}
+
+QString AppViewModel::currentFilePath() const
+{
+    return diff_.path();
+}
+
+QVariantMap AppViewModel::fileInvestigation() const
+{
+    const auto *session = activeSession();
+    return session ? session->fileInvestigation : QVariantMap{};
+}
+
+void AppViewModel::inspectFile(const QString &mode, const QString &path, const QString &revision)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->snapshot || (mode != "blame" && mode != "history"))
+        return;
+    const auto selected = revision.isEmpty()
+        ? session->selectedCommit.isEmpty() ? QString::fromStdString(session->snapshot->head.id) : session->selectedCommit
+        : revision;
+    const auto serial = ++session->investigationRequest;
+    const auto id = session->id;
+    const auto context = QVariantMap{{"mode", mode}, {"path", path}, {"revision", selected}};
+    session->fileInvestigation = context;
+    session->fileInvestigation.insert("state", "loading");
+    emit fileInvestigationChanged();
+    QMetaObject::invokeMethod(worker_, [this, id, serial, context, mode, path, selected,
+        target = session->writeTarget, git = writeGitExecutable_] {
+        auto result = investigateFile(target, git, mode, selected, path);
+        for (auto it = context.cbegin(); it != context.cend(); ++it)
+            result.insert(it.key(), it.value());
+        QMetaObject::invokeMethod(this, [this, id, serial, result = std::move(result)] {
+            const auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->investigationRequest != serial)
+                return;
+            session->fileInvestigation = result;
+            if (id == activeId_)
+                emit fileInvestigationChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+QVariantMap AppViewModel::previewFlow(const QString &mode, const QString &type, const QString &name) const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot || !changesWritable() || (mode != "start" && mode != "finish")
+        || (type != "feature" && type != "release" && type != "hotfix"))
+        return {{"error", tr("Choose a Git Flow action in an open, writable repository.")}};
+    const auto &snapshot = *session->snapshot;
+    if (snapshot.operation != core::RepositoryOperation::None)
+        return {{"error", tr("Finish the current Git operation first.")}};
+    const auto names = effectiveProductivity(productivity_, session->productivity);
+    const auto primary = names.value("primaryBranch").toString();
+    const auto develop = names.value("developmentBranch").toString();
+    const auto feature = type == "feature";
+    const auto active = QString::fromStdString(snapshot.head.name);
+    const auto source = mode == "start" ? type == "hotfix" ? primary : develop : type + '/' + name;
+    const auto branch = mode == "start" ? type + '/' + name : active;
+    const auto find = [&](const QString &ref) {
+        return std::find_if(snapshot.refs.cbegin(), snapshot.refs.cend(), [&](const core::RepositoryRef &entry) {
+            return entry.kind == core::RefKind::Local && QString::fromStdString(entry.name) == ref;
+        });
+    };
+    const auto found = find(source);
+    if (name.isEmpty() || found == snapshot.refs.cend() || source == branch
+        || !core::validLocalRefName(branch.toStdString(), false) || !core::validLocalRefName(source.toStdString(), false))
+        return {{"error", tr("Choose a valid branch name and make sure the required base branch exists.")}};
+    if (mode == "start" && find(branch) != snapshot.refs.cend())
+        return {{"error", tr("That flow branch already exists.")}};
+    if (mode == "finish" && (snapshot.head.state != core::HeadState::Branch
+        || (active != develop && (feature || active != primary))))
+        return {{"error", feature ? tr("Check out the development branch to finish a feature.")
+                                   : tr("Check out the primary or development branch to finish this flow branch.")}};
+    return {{"mode", mode}, {"type", type}, {"name", name}, {"branch", branch}, {"source", source},
+            {"commit", QString::fromStdString(found->directId)}, {"head", QString::fromStdString(snapshot.head.id)},
+            {"activeBranch", active}, {"repository", session->id}};
+}
+
+void AppViewModel::executeFlow(const QVariantMap &preview)
+{
+    const auto mode = preview.value("mode").toString();
+    const auto current = previewFlow(mode, preview.value("type").toString(), preview.value("name").toString());
+    if (current != preview || preview.contains("error")) {
+        auto session = findSession(sessions_, activeId_);
+        if (session != sessions_.end()) {
+            session->writeError = true;
+            session->writeFeedback = tr("The Git Flow preview changed. Review it again.");
+            emit workingStatusChanged();
+        }
+        return;
+    }
+
+    const auto commit = preview.value("commit").toString();
+    const auto source = preview.value("source").toString();
+    if (mode == "finish") {
+        runHistory("merge", commit, source, preview.value("head").toString(),
+                   preview.value("activeBranch").toString(), preview.value("repository").toInt());
+        return;
+    }
+    auto session = findSession(sessions_, activeId_);
+    const auto branch = preview.value("branch").toString();
+    const auto ref = "refs/heads/" + branch;
+    WritePlan plan{{{{"branch", "--no-track", "--", branch, commit}, Refs, {}}}, true,
+                   {{}, {ref}}, tr("Create Git Flow branch %1").arg(branch), expectedHead(*session->snapshot)};
+    plan.recovery.expectedRefs.insert(ref, QStringLiteral(""));
+    plan.referenceGuards.insert("refs/heads/" + source, commit);
+    submitChangesPlan(plan, false);
+    session->writingRef = true;
 }
 
 QVariantMap AppViewModel::repositoryTools() const

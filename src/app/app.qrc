@@ -22,6 +22,10 @@
         <file>RepositoryTools.qml</file>
         <file>ToolField.qml</file>
         <file>ToolList.qml</file>
+        <file>CommandPalette.qml</file>
+        <file>ProductivityPreferences.qml</file>
+        <file>FileInvestigation.qml</file>
+        <file>GitFlowPanel.qml</file>
         <file>brand-mark.png</file>
     </qresource>
 </RCC>

@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — None
-- Next step — Start [GL-023](docs/tasks.md#gl-023) on a fresh branch from updated main.
+- Next step — Start [GL-024](docs/tasks.md#gl-024) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -37,7 +37,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-020](docs/tasks.md#gl-020) | DONE |
 | [GL-021](docs/tasks.md#gl-021) | DONE |
 | [GL-022](docs/tasks.md#gl-022) | DONE |
-| [GL-023](docs/tasks.md#gl-023) | TODO |
+| [GL-023](docs/tasks.md#gl-023) | DONE |
 | [GL-024](docs/tasks.md#gl-024) | TODO |
 | [GL-025](docs/tasks.md#gl-025) | TODO |
 | [GL-026](docs/tasks.md#gl-026) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-023 / codex/gl-023
+- Completed — Added a keyboard command palette with fuzzy matching and contextual actions, three themes, named profiles, shortcut validation, and JSON overrides per canonical worktree. Added rename-following file history, libgit2 line blame, and reviewed Git Flow start and finish helpers. See the [productivity workflow](docs/productivity.md).
+- Verified — Linux Release build, 45 Core checks, 38 Qt Quick checks, application and repository smoke, and an AppImage smoke at 23,403,000 download bytes and 61,820,666 extracted bytes. Real fixtures verified persisted overrides, duplicate bindings, file rename and author attribution, Git Flow review, and merge undo. The focused fixtures also passed on Ubuntu 24.04 with Git 2.43.0. All 10,000-file refresh scenarios remained under 100 ms execution time.
+- Next step — Start GL-024. Build and verify the Linux v0.5 candidate and record measurements against the Linux v0.1 candidate.
+
+## Previous GL-022 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-022 / codex/gl-022
 - Completed — Added stash push, apply, pop, and drop with exact stack recovery; worktree list, open, add, lock, and unlock; submodule listing, open, and nonrecursive initialization or update; cone-mode sparse checkout; and LFS pattern tracking, untracking, and cache fetch. The sidebar lists worktrees and submodules. See [repository tools](docs/repository-tools.md) for capability states and safeguards.

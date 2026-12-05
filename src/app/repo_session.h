@@ -45,6 +45,9 @@ struct RepoSession
     bool undoingRef = false;
     QString lastRefChange;
     QString settingsKey;
+    QJsonObject productivity;
+    QVariantMap fileInvestigation;
+    quint64 investigationRequest = 0;
     WriteTarget writeTarget;
     std::shared_ptr<const core::RepositorySnapshot> snapshot;
     std::size_t graphPageIndex = 0;

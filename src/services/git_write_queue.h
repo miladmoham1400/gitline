@@ -75,6 +75,7 @@ struct WritePlan
     std::optional<RebaseRequest> rebase = std::nullopt;
     QString pullTrackingRef = {};
     std::optional<RepositoryAction> repositoryAction = std::nullopt;
+    QMap<QString, QString> referenceGuards = {};
 };
 
 struct WritePreview

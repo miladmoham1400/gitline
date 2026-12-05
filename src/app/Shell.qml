@@ -1,5 +1,6 @@
 import QtQuick 2.14
 import QtQuick.Layouts 1.14
+import QtQuick.Window 2.14
 
 Rectangle {
     id: shell
@@ -15,7 +16,114 @@ Rectangle {
     property bool showingRebase: false
     property bool showingRecovery: false
     property bool showingTools: false
-    onActiveRepositoryChanged: { showingConflicts = false; showingRebase = false; showingRecovery = false; showingTools = false }
+    onActiveRepositoryChanged: selectMainView(false)
+    property bool showingInvestigation: false
+    property bool showingFlow: false
+    property bool paletteOpen: false
+    property bool preferencesOpen: false
+    property var previousFocus
+    readonly property bool reportingProductivity: showingInvestigation || showingFlow
+
+    function openPalette() {
+        if (!historyController || designPreview || preferencesOpen)
+            return
+        if (paletteOpen) {
+            dismissPalette()
+            return
+        }
+        previousFocus = Window.window ? Window.window.activeFocusItem : null
+        paletteOpen = true
+    }
+
+    function dismissPalette() {
+        paletteOpen = false
+        if (previousFocus && previousFocus.visible)
+            previousFocus.forceActiveFocus()
+        previousFocus = null
+    }
+
+    function clearProductivitySurfaces() {
+        showingInvestigation = false
+        showingFlow = false
+    }
+
+    function selectMainView(changes) {
+        clearProductivitySurfaces()
+        showingTools = false
+        showingRecovery = false
+        showingRebase = false
+        showingConflicts = false
+        showingChanges = changes
+    }
+
+    function showFileInvestigation(mode, path) {
+        selectMainView(false)
+        showingInvestigation = true
+        filePanel.start(mode, path || "", "")
+    }
+
+    function navigateProductivity(id) {
+        switch (id) {
+        case "palette": openPalette(); break
+        case "open": repositoryBar.focusPath(); break
+        case "preferences": preferencesOpen = true; break
+        case "history": selectMainView(false); break
+        case "stage":
+        case "changes": selectMainView(true); break
+        case "commit": selectMainView(true); Qt.callLater(workingChanges.focusCommit); break
+        case "rebase": selectMainView(false); showingRebase = true; break
+        case "mark-base": selectMainView(false); historyController.markRangeBase(); break
+        case "compare-range": selectMainView(false); historyController.compareRange(true); break
+        case "search": selectMainView(false); Qt.callLater(historyPage.focusSearch); break
+        case "commit-actions": selectMainView(false); historyPage.openCommitActions(); break
+        case "branch":
+        case "tag":
+            selectMainView(false)
+            if (!sidebarVisible) sidebarToggleRequested()
+            Qt.callLater(function() { liveSidebar.openEditor(id, ({})) })
+            break
+        case "file-history":
+        case "blame":
+            showFileInvestigation(id === "blame" ? "blame" : "history", historyController.currentFilePath)
+            break
+        case "flow": selectMainView(false); showingFlow = true; break
+        case "continue":
+        case "conflicts": selectMainView(false); showingConflicts = true; break
+        case "recovery": selectMainView(false); showingRecovery = true; break
+        case "clone": remotePanel.cloning = true; remotePanelOpen = true; break
+        case "remote": remotePanelOpen = true; break
+        case "stash":
+        case "worktrees":
+        case "submodules":
+        case "sparse":
+        case "lfs":
+            selectMainView(false)
+            toolsPanel.page = ["stash", "worktrees", "submodules", "sparse", "lfs"].indexOf(id)
+            showingTools = true
+            break
+        }
+    }
+
+    Connections {
+        target: shell.historyController || null
+        function onOpenProductivityView(id) { shell.navigateProductivity(id) }
+    }
+
+    Repeater {
+        model: shell.historyController && !shell.designPreview ? shell.historyController.availableCommands : []
+        Item {
+            width: 0
+            height: 0
+            Shortcut {
+                context: Qt.WindowShortcut
+                sequence: modelData.shortcut || ""
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen
+                    && (!shell.paletteOpen || modelData.id === "palette")
+                onActivated: shell.historyController.executeProductivityCommand(modelData.id)
+            }
+        }
+    }
+
     property var remoteInfo: ({})
     property bool remotePanelOpen: false
     property var getRemoteLease
@@ -91,7 +199,12 @@ Rectangle {
     readonly property bool compact: width < 1000
     color: theme.canvas
 
-    Theme { id: theme; light: shell.light }
+    Theme {
+        id: theme
+        light: shell.light
+        highContrast: !shell.designPreview && !!shell.historyController
+            && shell.historyController.productivityPreferences.theme === "high-contrast"
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -145,6 +258,14 @@ Rectangle {
                 }
 
                 ShellButton {
+                    objectName: "showCommandPalette"
+                    theme: theme
+                    visible: !shell.designPreview && !!shell.historyController
+                    label: qsTr("Commands")
+                    onTriggered: shell.openPalette()
+                }
+
+                ShellButton {
                     theme: theme
                     visible: !shell.designPreview && (shell.viewState === "repository" || shell.viewState === "unborn")
                     label: shell.sidebarVisible ? qsTr("Hide refs") : qsTr("Show refs")
@@ -162,6 +283,7 @@ Rectangle {
         }
 
         RepositoryBar {
+            id: repositoryBar
             Layout.fillWidth: true
             visible: !shell.designPreview
             theme: theme
@@ -175,6 +297,7 @@ Rectangle {
         }
 
         RemotePanel {
+            id: remotePanel
             Layout.fillWidth: true
             visible: !shell.designPreview && shell.remotePanelOpen
             theme: theme
@@ -316,6 +439,7 @@ Rectangle {
                 rebaseWritable: !!shell.historyController && shell.historyController.historyWritable
                     && !!shell.historyController.historyHead.branch
                 onRebaseRequested: if (shell.historyController) {
+                    shell.clearProductivitySurfaces()
                     shell.showingConflicts = false
                     shell.showingRecovery = false
                     shell.showingTools = false
@@ -333,6 +457,7 @@ Rectangle {
                 onLocationRequested: {
                     if (available) shell.repositoryOpenRequested(directory)
                     else {
+                        shell.clearProductivitySurfaces()
                         shell.showingRecovery = false
                         shell.showingRebase = false
                         shell.showingConflicts = false
@@ -353,15 +478,15 @@ Rectangle {
                 ShellButton {
                     theme: theme
                     label: qsTr("History")
-                    selected: !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingChanges && !shell.showingConflicts
-                    onTriggered: { shell.showingTools = false; shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = false }
+                    selected: !shell.reportingProductivity && !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingChanges && !shell.showingConflicts
+                    onTriggered: shell.selectMainView(false)
                 }
                 ShellButton {
                     theme: theme
                     objectName: "showWorkingChanges"
                     label: qsTr("Changes")
-                    selected: !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && shell.showingChanges && !shell.showingConflicts
-                    onTriggered: { shell.showingTools = false; shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = false; shell.showingChanges = true }
+                    selected: !shell.reportingProductivity && !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && shell.showingChanges && !shell.showingConflicts
+                    onTriggered: shell.selectMainView(true)
                 }
                 ShellButton {
                     theme: theme
@@ -370,7 +495,7 @@ Rectangle {
                         || !!shell.historyController.conflictOperation || shell.showingConflicts)
                     label: qsTr("Conflicts (%1)").arg(shell.historyController ? shell.historyController.conflictPaths.length : 0)
                     selected: shell.showingConflicts
-                    onTriggered: { shell.showingTools = false; shell.showingRecovery = false; shell.showingRebase = false; shell.showingConflicts = true }
+                    onTriggered: { shell.selectMainView(false); shell.showingConflicts = true }
                 }
                 ShellButton {
                     theme: theme
@@ -378,7 +503,7 @@ Rectangle {
                     visible: !!shell.historyController
                     label: qsTr("Recovery")
                     selected: shell.showingRecovery
-                    onTriggered: { shell.showingTools = false; shell.showingConflicts = false; shell.showingRebase = false; shell.showingRecovery = true }
+                    onTriggered: { shell.selectMainView(false); shell.showingRecovery = true }
                 }
                 ShellButton {
                     theme: theme
@@ -386,21 +511,17 @@ Rectangle {
                     visible: !!shell.historyController
                     label: qsTr("Repository tools")
                     selected: shell.showingTools
-                    onTriggered: {
-                        shell.showingConflicts = false
-                        shell.showingRebase = false
-                        shell.showingRecovery = false
-                        shell.showingTools = true
-                    }
+                    onTriggered: { shell.selectMainView(false); shell.showingTools = true }
                 }
             }
 
             WorkingChanges {
+                id: workingChanges
                 objectName: "workingChanges"
                 anchors.fill: parent
                 anchors.topMargin: 44
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
-                visible: !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges && !shell.showingConflicts && !shell.showingRebase && !shell.showingRecovery && !shell.showingTools
+                visible: !shell.reportingProductivity && !shell.designPreview && shell.repositoryPath !== "" && shell.showingChanges && !shell.showingConflicts && !shell.showingRebase && !shell.showingRecovery && !shell.showingTools
                 theme: theme
                 staged: shell.stagedFiles
                 unstaged: shell.unstagedFiles
@@ -458,6 +579,7 @@ Rectangle {
 
             RebasePlanner {
                 objectName: "rebasePlanner"
+                upstreams: shell.sidebarRows.filter(function(row) { return !row.head && (row.local || row.remote) })
                 anchors.fill: parent
                 anchors.topMargin: 44
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
@@ -478,12 +600,35 @@ Rectangle {
                 onClosed: shell.showingConflicts = false
             }
 
+            FileInvestigation {
+                id: filePanel
+                objectName: "fileInvestigation"
+                anchors.fill: parent
+                anchors.topMargin: 44
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.showingInvestigation && shell.repositoryPath !== ""
+                theme: theme
+                controller: shell.historyController
+                onClosed: { shell.forceActiveFocus(); shell.showingInvestigation = false }
+            }
+
+            GitFlowPanel {
+                objectName: "gitFlowPanel"
+                anchors.fill: parent
+                anchors.topMargin: 44
+                anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
+                visible: !shell.designPreview && shell.showingFlow && shell.repositoryPath !== ""
+                theme: theme
+                controller: shell.historyController
+                onClosed: { shell.forceActiveFocus(); shell.showingFlow = false }
+            }
+
             HistoryPage {
                 id: historyPage
                 anchors.fill: parent
                 anchors.leftMargin: liveSidebar.visible ? liveSidebar.width : 0
                 anchors.topMargin: 44
-                visible: !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
+                visible: !shell.reportingProductivity && !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
                     && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
                 historyController: shell.historyController
@@ -513,11 +658,12 @@ Rectangle {
                 onSelectRow: shell.graphRowRequested(row)
                 onToggleFolder: shell.changedFolderRequested(row)
                 onOpenFile: shell.changedFileRequested(row)
+                onInvestigateRequested: shell.showFileInvestigation(mode, path)
             }
 
             Column {
                 anchors.centerIn: parent
-                visible: !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
+                visible: !shell.reportingProductivity && !shell.showingTools && !shell.showingRecovery && !shell.showingRebase && !shell.showingConflicts && !historyPage.visible && !(shell.showingChanges && shell.repositoryPath !== "")
                 anchors.horizontalCenterOffset: liveSidebar.visible ? liveSidebar.width / 2 : 0
                 width: Math.min(parent.width - (liveSidebar.visible ? liveSidebar.width : 0) - 40, 520)
                 spacing: theme.gap
@@ -620,4 +766,28 @@ Rectangle {
             }
         }
     }
+    CommandPalette {
+        objectName: "commandPalette"
+        anchors.fill: parent
+        z: 20
+        visible: shell.paletteOpen
+        theme: theme
+        controller: shell.historyController
+        onDismissed: shell.dismissPalette()
+        onChosen: {
+            shell.dismissPalette()
+            if (id !== "palette") shell.historyController.executeProductivityCommand(id)
+        }
+    }
+
+    ProductivityPreferences {
+        objectName: "productivityPreferences"
+        anchors.fill: parent
+        z: 21
+        visible: shell.preferencesOpen
+        theme: theme
+        controller: shell.historyController
+        onClosed: { shell.forceActiveFocus(); shell.preferencesOpen = false }
+    }
+
 }
