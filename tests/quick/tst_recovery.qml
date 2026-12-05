@@ -20,6 +20,11 @@ Item {
         signal pruned()
         function refreshRecovery() {}
         function reviewRecovery(id) {
+            if (id === "reflog:test") {
+                recoveryReview = {id:id, summary:"commit: Test", phase:"reflog", state:"read-only",
+                    ref:"HEAD", before:"before-id", after:"after-id"}
+                return
+            }
             recoveryReview = {id:id, summary:"Discard", phase:"prepared", state:state,
                 scopes:"HEAD, Working files", paths:["file.txt"], refs:[], differences:["file.txt"]}
         }
@@ -40,6 +45,19 @@ Item {
     TestCase {
         name: "RecoveryPanelView"
         when: windowShown
+
+        function test_reflogEventDoesNotOfferRestoreOrPrune() {
+            var original = fixture.recoveryRows
+            fixture.recoveryRows = [{id:"reflog:test", summary:"commit: Test", phase:"reflog", utc:"2026-12-05T00:00:00Z"}]
+            tryVerify(function() { return !!findChild(panel, "recoveryEntry:reflog:test") })
+            mouseClick(findChild(panel, "recoveryEntry:reflog:test"))
+            compare(panel.review.state, "read-only")
+            compare(panel.entries()[3].label, "before-id")
+            compare(findChild(panel, "restoreRecovery").visible, false)
+            compare(findChild(panel, "pruneRecovery").enabled, false)
+            fixture.recoveryRows = original
+            fixture.recoveryReview = ({})
+        }
 
         function test_reviewAndExplicitConfirmations() {
             var entry = findChild(panel, "recoveryEntry:fixture")

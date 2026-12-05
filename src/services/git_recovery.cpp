@@ -577,7 +577,8 @@ RecoveryPreview describeJournal(const QString &id, const QJsonObject &record, bo
 {
     return {id, record.value("summary").toString(), record.value("phase").toString(), {},
             details ? strings(record.value("paths")) : QStringList{}, details ? strings(record.value("refs")) : QStringList{},
-            record.value("utc").toString(), unsigned(record.value("scopes").toInt()), {}, {}};
+            record.value("utc").toString(), unsigned(record.value("scopes").toInt()), {}, {},
+            {}, {}, {}, record.value("restoredUtc").toString()};
 }
 
 bool ownedBackupName(const QString &id, const QString &name)
@@ -627,6 +628,65 @@ QVector<RecoveryPreview> GitRecovery::catalog() const
         if (!record.isEmpty())
             records.append(describeJournal(id, record, false));
     }
+    return records;
+}
+
+QVector<RecoveryPreview> GitRecovery::timeline() const
+{
+    auto records = catalog();
+    for (auto &entry : records) {
+        if (entry.phase == "undone" && !entry.restoredUtc.isEmpty())
+            entry.utc = entry.restoredUtc;
+    }
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (lib.initialized && git_repository_open(&raw, target_.directory.toUtf8().constData()) == 0) {
+        const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+        QSet<QString> seen;
+        auto appendLog = [&](const QString &ref, const QString &directory) {
+            const QFileInfo file(QDir(directory).filePath("logs/" + ref));
+            if (!file.isFile() || file.isSymLink() || file.size() > 2 * 1024 * 1024)
+                return;
+            git_reflog *rawLog = nullptr;
+            if (git_reflog_read(&rawLog, repo.get(), ref.toUtf8().constData()) != 0)
+                return;
+            const std::unique_ptr<git_reflog, decltype(&git_reflog_free)> log(rawLog, git_reflog_free);
+            const auto count = std::min<size_t>(git_reflog_entrycount(log.get()), 100);
+            for (size_t i = 0; i < count; ++i) {
+                const auto *event = git_reflog_entry_byindex(log.get(), i);
+                const auto *signature = event ? git_reflog_entry_committer(event) : nullptr;
+                if (!signature)
+                    continue;
+                RecoveryPreview entry;
+                entry.phase = "reflog";
+                entry.state = "read-only";
+                entry.ref = ref;
+                entry.before = QString::fromStdString(core::detail::oidText(git_reflog_entry_id_old(event)));
+                entry.after = QString::fromStdString(core::detail::oidText(git_reflog_entry_id_new(event)));
+                entry.utc = QDateTime::fromSecsSinceEpoch(signature->when.time, Qt::UTC).toString(Qt::ISODateWithMs);
+                entry.summary = QString::fromUtf8(git_reflog_entry_message(event)).left(500).trimmed();
+                const auto key = entry.before + entry.after + entry.utc + entry.summary;
+                if (seen.contains(key))
+                    continue;
+                seen.insert(key);
+                entry.id = "reflog:" + QString::fromLatin1(
+                    QCryptographicHash::hash((ref + key).toUtf8(), QCryptographicHash::Sha256).toHex());
+                if (entry.summary.isEmpty())
+                    entry.summary = QObject::tr("Reference updated");
+                records.append(entry);
+            }
+        };
+        appendLog("HEAD", target_.gitDirectory);
+        git_reference *rawHead = nullptr;
+        if (git_repository_head(&rawHead, repo.get()) == 0) {
+            const std::unique_ptr<git_reference, decltype(&git_reference_free)> head(rawHead, git_reference_free);
+            if (git_reference_is_branch(head.get()))
+                appendLog(QString::fromUtf8(git_reference_name(head.get())), target_.commonDirectory);
+        }
+    }
+    std::stable_sort(records.begin(), records.end(), [](const RecoveryPreview &a, const RecoveryPreview &b) {
+        return a.utc > b.utc;
+    });
     return records;
 }
 
@@ -933,6 +993,7 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     if (capture(scopes, paths, refs, record.value("branchConfig").toBool(), historyState, record.value("rebaseState").toBool(), record.value("metadata").toInt()) != before)
         return false;
     record.insert("phase", "undone");
+    record.insert("restoredUtc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
     return save(id, record);
 }
 

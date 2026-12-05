@@ -12,8 +12,16 @@ Rectangle {
     readonly property int selectedRow: rowFor(selectedId)
     readonly property var selected: selectedRow >= 0 ? commits.get(selectedRow) : ({})
     readonly property bool stale: !!preview.head && (!controller
-        || controller.historyHead.id !== preview.head || controller.historyHead.branch !== preview.branch)
+        || controller.historyHead.id !== preview.head || controller.historyHead.branch !== preview.branch
+        || upstreamMoved())
     property bool validPlan: true
+    property var orderedIds: []
+    property string originalOrder: ""
+    readonly property string currentOrder: orderedIds.join(" ")
+    readonly property bool reordered: interactive && currentOrder !== originalOrder
+    readonly property var orderPrediction: controller && controller.rebasePrediction ? controller.rebasePrediction : ({})
+    readonly property var prediction: !reordered ? (preview.prediction || ({}))
+        : orderPrediction.order === currentOrder ? orderPrediction : ({state: "outdated"})
     signal closed()
 
     color: theme.canvas
@@ -28,11 +36,23 @@ Rectangle {
         for (var i = 0; i < source.length; ++i)
             commits.append({oid: source[i].id, subject: source[i].subject,
                             message: source[i].message || "", action: "pick"})
+        orderedIds = source.map(function(commit) { return commit.id })
+        originalOrder = currentOrder
         selectedId = source.length > 0 ? source[0].id : ""
         updateValidity()
     }
 
     onVisibleChanged: if (!visible) interactive = false
+
+    function upstreamMoved() {
+        for (var i = 0; i < upstreams.length; ++i) {
+            var row = upstreams[i]
+            var ref = (row.local ? "refs/heads/" : "refs/remotes/") + row.name
+            if (ref === preview.upstreamRef)
+                return !!row.commit && row.commit !== preview.onto
+        }
+        return false
+    }
 
     function rowFor(id) {
         for (var i = 0; i < commits.count; ++i)
@@ -59,6 +79,10 @@ Rectangle {
             return
         selectedId = ""
         commits.move(from, to, 1)
+        var ids = []
+        for (var i = 0; i < commits.count; ++i)
+            ids.push(commits.get(i).oid)
+        orderedIds = ids
         selectedId = oid
         updateValidity()
     }
@@ -104,8 +128,8 @@ Rectangle {
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: planner.preview.error || planner.stale ? theme.danger : theme.text
-            text: planner.preview.pending ? qsTr("Reading branch history…")
-                : planner.preview.error || (planner.stale ? qsTr("The checked-out branch changed. Open a new preview.")
+            text: planner.preview.pending ? qsTr("Preparing isolated rebase preview…")
+                : planner.preview.error || (planner.stale ? qsTr("The checked-out branch or upstream changed. Open a new preview.")
                 : planner.preview.head ? qsTr("%1 will move from %2 onto %3 (%4).")
                     .arg(planner.preview.branch).arg(planner.preview.head.slice(0, 10))
                     .arg(planner.preview.upstream).arg(planner.preview.onto.slice(0, 10)) : "")
@@ -142,6 +166,52 @@ Rectangle {
             selected: planner.interactive
             enabled: commits.count > 0 && !planner.stale
             onTriggered: planner.interactive = !planner.interactive
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !!planner.preview.head && !planner.preview.error && !planner.stale && !!planner.prediction.state
+
+            Text {
+                objectName: "rebaseConflictPrediction"
+                Layout.fillWidth: true
+                color: planner.prediction.state === "conflict" ? theme.amber : theme.muted
+                font.pixelSize: theme.small
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: planner.prediction.state === "conflict"
+                    ? qsTr("First predicted conflict at %1 · %2 file(s)").arg(planner.prediction.commit.slice(0, 10))
+                        .arg((planner.prediction.paths || []).length)
+                    : planner.prediction.state === "clean" ? qsTr("No conflicts detected in the isolated preview.")
+                    : planner.prediction.state === "pending" ? qsTr("Simulating rebase…")
+                    : planner.prediction.state === "outdated" ? qsTr("The replay order changed.")
+                    : qsTr("Conflict prediction unavailable.")
+            }
+
+            ShellButton {
+                objectName: "recheckRebaseConflicts"
+                theme: planner.theme
+                visible: planner.reordered
+                enabled: planner.prediction.state !== "pending" && !!planner.controller
+                label: qsTr("Check this order")
+                onTriggered: planner.controller.previewRebaseOrder(planner.orderedIds)
+            }
+        }
+
+        ListView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 52)
+            visible: !planner.stale && planner.prediction.state === "conflict"
+            model: planner.prediction.paths || []
+            clip: true
+            delegate: Text {
+                width: ListView.view.width
+                color: theme.text
+                font.pixelSize: theme.small
+                text: modelData
+                textFormat: Text.PlainText
+                elide: Text.ElideMiddle
+            }
         }
 
         ListView {

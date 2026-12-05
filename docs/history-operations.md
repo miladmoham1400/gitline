@@ -15,3 +15,11 @@ If Git leaves a conflict, **Undo history** restores the pre-operation state when
 ## Verification
 
 Run the Core fixture `protectedHistoryOperations` against Git 2.43 or later. It covers fast-forward and two-parent merges, cherry-pick, revert, all reset modes, the range comparison, stale-source and dirty-tree refusal, and conflict recovery. Run `HistoryMergePreview::test_dragRequiresExplicitConfirmation` with the Qt Quick test runner to exercise the drag, preview, stale HEAD guard, and confirmation.
+
+## Predicting rebase conflicts
+
+Opening the rebase planner simulates the original replay order over the selected upstream. After moving a commit in the interactive planner, choose **Check this order** to simulate the revised order. Changing a commit message or combining adjacent commits does not change the intermediate trees used for prediction.
+
+The worker uses a temporary bare repository with a read-only alternate for the original objects. Each replay step uses an in-memory index and writes any result only to the temporary object store. The temporary directory is removed on success, on the first conflict, and on error. No checkout, hook, or external merge driver runs during prediction. The result reports the first commit that conflicts and up to 200 paths at that step. Later conflicts may appear after resolution. Differences between libgit2's merge implementation and the real Git rebase can still affect the result. The existing rebase preflight validates the live refs, index, and worktree before execution.
+
+The simulation uses libgit2's [in-memory cherry-pick](https://libgit2.org/docs/reference/main/cherrypick/git_cherrypick_commit.html) and [read-only object alternates](https://libgit2.org/docs/reference/v1.9.5/odb/git_odb_add_disk_alternate.html).

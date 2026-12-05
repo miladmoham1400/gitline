@@ -82,6 +82,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool conflictPending READ conflictPending NOTIFY conflictChanged)
     Q_PROPERTY(QString conflictOperation READ conflictOperation NOTIFY startupChanged)
     Q_PROPERTY(QVariantMap rebasePreview READ rebasePreview NOTIFY rebaseChanged)
+    Q_PROPERTY(QVariantMap rebasePrediction READ rebasePrediction NOTIFY rebasePredictionChanged)
     Q_PROPERTY(bool historyWritable READ historyWritable NOTIFY workingStatusChanged)
     Q_PROPERTY(bool historyCanUndo READ historyCanUndo NOTIFY workingStatusChanged)
     Q_PROPERTY(QString rangeBase READ rangeBase NOTIFY detailsChanged)
@@ -132,8 +133,10 @@ public:
     bool recoveryBusy() const;
     Q_INVOKABLE void undoHistory();
     Q_INVOKABLE void previewRebase(const QString &upstream);
+    Q_INVOKABLE void previewRebaseOrder(const QStringList &order);
     Q_INVOKABLE void runRebase(bool interactive, const QVariantList &items);
     QVariantMap rebasePreview() const;
+    QVariantMap rebasePrediction() const;
     Q_INVOKABLE void openConflict(const QString &path);
     Q_INVOKABLE QString conflictDraft(const QVariantList &choices) const;
     Q_INVOKABLE void resolveConflict(int side, const QVariantList &choices, const QString &edited,
@@ -239,6 +242,7 @@ signals:
     void repositoryToolsChanged();
     void recoveryChanged();
     void rebaseChanged();
+    void rebasePredictionChanged();
     void remoteChanged();
     void patchChanged();
     void commitDraftChanged();

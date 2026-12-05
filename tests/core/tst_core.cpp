@@ -978,6 +978,7 @@ private slots:
         QCOMPARE(view.rebasePreview().value("head").toByteArray(), original);
         QCOMPARE(view.rebasePreview().value("base").toByteArray(), base);
         QCOMPARE(view.rebasePreview().value("onto").toByteArray(), onto);
+        QCOMPARE(view.rebasePreview().value("prediction").toMap().value("state").toString(), QString("clean"));
         QCOMPARE(view.rebasePreview().value("commits").toList().size(), 4);
         QCOMPARE(read({"rev-parse", "HEAD"}), original);
 
@@ -997,6 +998,27 @@ private slots:
         QCOMPARE(read({"log", "--reverse", "--format=%s", "main..HEAD"}), QByteArray("First\nSecond\nThird\nFix"));
         QCOMPARE(read({"rev-parse", "main"}), onto);
         QTRY_VERIFY(view.historyWritable());
+        const auto journal = writes.last().first().value<WriteResult>().recoveryId;
+        view.refreshRecovery();
+        QTRY_VERIFY(!view.recoveryBusy());
+        QString reflog;
+        bool foundJournal = false;
+        for (const auto &row : view.recoveryRows()) {
+            const auto entry = row.toMap();
+            if (entry.value("phase").toString() == "reflog")
+                reflog = entry.value("id").toString();
+            if (entry.value("id").toString() == journal)
+                foundJournal = true;
+        }
+        QVERIFY(!reflog.isEmpty());
+        QVERIFY(foundJournal);
+        view.reviewRecovery(reflog);
+        QCOMPARE(view.recoveryReview().value("state").toString(), QString("read-only"));
+        QVERIFY(!view.recoveryReview().value("after").toString().isEmpty());
+        view.restoreReviewedRecovery(reflog);
+        QCOMPARE(writes.size(), 2);
+        view.reviewRecovery(journal);
+        QTRY_COMPARE(view.recoveryReview().value("state").toString(), QString("ready"));
         view.undoHistory();
         QTRY_COMPARE(writes.size(), 3);
         QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
@@ -1028,6 +1050,70 @@ private slots:
         QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
         QCOMPARE(read({"rev-parse", "HEAD"}), original);
         QVERIFY(read({"status", "--porcelain"}).isEmpty());
+    }
+
+    void rebaseSimulationPreservesLinkedWorktree()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.filePath("main");
+        const auto linked = directory.filePath("linked");
+        QVERIFY(QDir().mkpath(root));
+        const auto write = [](const QString &path, const QByteArray &contents) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const auto fileData = [](const QString &path) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(write(root + "/shared.txt", "ancestor\n"));
+        QVERIFY(write(root + "/staged.txt", "original\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        QVERIFY(fixtureGit(root, {"worktree", "add", "-b", "topic", linked}));
+        QVERIFY(write(linked + "/independent.txt", "first replay\n"));
+        QVERIFY(fixtureGit(linked, {"add", "independent.txt"}));
+        QVERIFY(fixtureGit(linked, {"commit", "-m", "First replay"}));
+        QVERIFY(write(linked + "/shared.txt", "topic work\n"));
+        QVERIFY(fixtureGit(linked, {"commit", "-am", "Topic conflict"}));
+        QVERIFY(write(root + "/shared.txt", "upstream work\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Upstream conflict"}));
+        QVERIFY(write(linked + "/staged.txt", "preserve staged bytes\n"));
+        QVERIFY(fixtureGit(linked, {"add", "staged.txt"}));
+        QVERIFY(write(linked + "/staged.txt", "preserve unstaged bytes\n"));
+        QVERIFY(write(linked + "/untracked.txt", "preserve untracked bytes\n"));
+
+        const auto gitDir = root + "/.git/worktrees/linked";
+        const auto common = root + "/.git";
+        const auto target = WriteTarget::fromPaths(linked, gitDir, common);
+        const auto index = fileData(gitDir + "/index");
+        const auto headLog = fileData(gitDir + "/logs/HEAD");
+        QVERIFY(!index.isEmpty());
+        QVERIFY(!headLog.isEmpty());
+        QByteArray refsBefore, objectsBefore;
+        QVERIFY(fixtureGit(linked, {"show-ref"}, &refsBefore));
+        QVERIFY(fixtureGit(linked, {"cat-file", "--batch-all-objects", "--batch-check"}, &objectsBefore));
+        const auto sandboxes = QDir::temp().entryList({"gitlane-rebase-*"}, QDir::Dirs);
+        const auto preview = readRebasePreview(target, "refs/heads/main");
+        QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+        QCOMPARE(preview.prediction.state, QString("conflict"));
+        QCOMPARE(preview.prediction.commit, preview.head);
+        QCOMPARE(preview.prediction.paths, QStringList{"shared.txt"});
+        QCOMPARE(QDir::temp().entryList({"gitlane-rebase-*"}, QDir::Dirs), sandboxes);
+        QByteArray refsAfter, objectsAfter;
+        QVERIFY(fixtureGit(linked, {"show-ref"}, &refsAfter));
+        QVERIFY(fixtureGit(linked, {"cat-file", "--batch-all-objects", "--batch-check"}, &objectsAfter));
+        QCOMPARE(refsAfter, refsBefore);
+        QCOMPARE(objectsAfter, objectsBefore);
+        QCOMPARE(fileData(gitDir + "/index"), index);
+        QCOMPARE(fileData(gitDir + "/logs/HEAD"), headLog);
+        QCOMPARE(fileData(linked + "/staged.txt"), QByteArray("preserve unstaged bytes\n"));
+        QCOMPARE(fileData(linked + "/untracked.txt"), QByteArray("preserve untracked bytes\n"));
+        QCOMPARE(fileData(linked + "/shared.txt"), QByteArray("topic work\n"));
+        QVERIFY(!QFileInfo::exists(gitDir + "/rebase-merge"));
     }
 
     void continuesAndAbortsConflictedRebase()
@@ -1072,6 +1158,13 @@ private slots:
         QTRY_VERIFY(view.historyWritable());
         view.previewRebase("refs/heads/main");
         QTRY_COMPARE(view.rebasePreview().value("head").toByteArray(), original);
+        const auto prediction = view.rebasePreview().value("prediction").toMap();
+        QCOMPARE(prediction.value("state").toString(), QString("conflict"));
+        QCOMPARE(prediction.value("commit").toString(), conflict);
+        QCOMPARE(prediction.value("paths").toStringList(), QStringList{"shared.txt"});
+        view.previewRebaseOrder({QString::fromLatin1(original), conflict});
+        QTRY_COMPARE(view.rebasePrediction().value("state").toString(), QString("conflict"));
+        QCOMPARE(view.rebasePrediction().value("commit").toString(), conflict);
         view.runRebase(true, {QVariantMap{{"id", conflict}, {"action", "reword"}, {"message", "Edited after conflict"}},
                               QVariantMap{{"id", QString::fromLatin1(original)}, {"action", "pick"}}});
         QTRY_COMPARE(writes.size(), 1);
