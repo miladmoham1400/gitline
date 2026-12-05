@@ -4,10 +4,16 @@
 #include "git_write_queue.h"
 #include "repository_scope.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSet>
+#include <QSaveFile>
+#include <QRegularExpression>
+
+#include <algorithm>
 
 #include <cstring>
 
@@ -158,9 +164,307 @@ bool addMergePaths(git_repository *repo, git_commit *head, git_commit *source,
     return supported;
 }
 
+constexpr int rebaseCommitLimit = 128;
+constexpr int rebaseTodoLimit = 16 * 1024;
+constexpr int rebaseMessageLimit = 2048;
+
+QString oidString(const git_oid *oid)
+{
+    return QString::fromStdString(core::detail::oidText(oid));
+}
+
+bool readRebaseRange(git_repository *repo, const QString &head, const QString &onto,
+                     RebasePreview &preview, QSet<QString> *paths = nullptr, const WriteTarget *target = nullptr)
+{
+    const auto tip = commitAt(repo, head);
+    const auto upstream = commitAt(repo, onto);
+    if (!tip || !upstream)
+        return false;
+    git_oidarray common{};
+    if (git_merge_bases(&common, repo, git_commit_id(tip.get()), git_commit_id(upstream.get())) != 0)
+        return false;
+    const auto base = common.count == 1 ? oidString(&common.ids[0]) : QString{};
+    git_oidarray_dispose(&common);
+    if (base.isEmpty())
+        return false;
+    preview.base = base;
+    if (paths) {
+        const auto tipTree = treeAt(tip.get());
+        const auto ontoTree = treeAt(upstream.get());
+        if (!tipTree || !ontoTree || !addChangedPaths(repo, tipTree.get(), ontoTree.get(), *paths)
+            || !fitsRecoveryBudget(*target, repo, *paths, {tipTree.get(), ontoTree.get()}))
+            return false;
+    }
+
+    auto commit = commitAt(repo, head);
+    while (commit && oidString(git_commit_id(commit.get())) != base) {
+        if (git_commit_parentcount(commit.get()) != 1 || preview.commits.size() >= rebaseCommitLimit)
+            return false;
+        git_commit *parentRaw = nullptr;
+        if (git_commit_parent(&parentRaw, commit.get(), 0) != 0)
+            return false;
+        Commit parent(parentRaw, git_commit_free);
+        if (paths) {
+            const auto older = treeAt(parent.get());
+            const auto newer = treeAt(commit.get());
+            QSet<QString> step;
+            if (!older || !newer || !addChangedPaths(repo, older.get(), newer.get(), step)
+                || !fitsRecoveryBudget(*target, repo, step, {older.get(), newer.get()}))
+                return false;
+            paths->unite(step);
+        }
+        preview.commits.append(RebaseCommit{oidString(git_commit_id(commit.get())),
+            QString::fromUtf8(git_commit_summary(commit.get())).left(200),
+            QString::fromUtf8(git_commit_message(commit.get())).left(rebaseMessageLimit)});
+        commit = std::move(parent);
+    }
+    std::reverse(preview.commits.begin(), preview.commits.end());
+    return bool(commit);
+}
+
+RebasePreview inspectRebase(git_repository *repo, const QString &upstream)
+{
+    RebasePreview preview;
+    preview.upstream = upstream;
+    preview.error = QObject::tr("Choose a local or remote upstream and a checked-out local branch.");
+    if ((!upstream.startsWith("refs/heads/") && !upstream.startsWith("refs/remotes/"))
+        || upstream.contains(QChar::Null) || git_repository_state(repo) != GIT_REPOSITORY_STATE_NONE)
+        return preview;
+    git_reference *ref = nullptr;
+    if (git_repository_head(&ref, repo) != 0)
+        return preview;
+    const std::unique_ptr<git_reference, decltype(&git_reference_free)> head(ref, git_reference_free);
+    git_oid onto{};
+    if (!git_reference_is_branch(head.get())
+        || git_reference_name_to_id(&onto, repo, upstream.toUtf8().constData()) != 0
+        || upstream == QString::fromUtf8(git_reference_name(head.get())))
+        return preview;
+    preview.branch = QString::fromUtf8(git_reference_shorthand(head.get()));
+    preview.head = oidString(git_reference_target(head.get()));
+    preview.onto = oidString(&onto);
+    if (!readRebaseRange(repo, preview.head, preview.onto, preview)) {
+        preview.commits.clear();
+        preview.error = QObject::tr("Rebase requires a single common base and a linear history of up to 128 commits.");
+        return preview;
+    }
+    preview.error.clear();
+    return preview;
+}
+
+QByteArray shellArgument(const QString &command)
+{
+    auto bytes = command.toUtf8();
+    bytes.replace("'", "'\"'\"'");
+    return "'" + bytes + "'";
+}
+
+QByteArray rewordPrefix() { return "exec printf '%b' '"; }
+
+QByteArray rewordSuffix(const QString &git)
+{
+    return "' | " + shellArgument(QDir::fromNativeSeparators(git))
+        + " -c protocol.allow=never commit --amend --allow-empty --cleanup=verbatim -F -";
+}
+
+QByteArray todoFor(const RebaseRequest &request, const RebasePreview &preview, const QString &executable)
+{
+    if (request.items.size() != preview.commits.size() || executable.contains('\n') || executable.contains('\r'))
+        return {};
+    QSet<QString> remaining;
+    for (const auto &commit : preview.commits)
+        remaining.insert(commit.id);
+    QByteArray todo;
+    for (const auto &item : request.items) {
+        const auto &action = item.action;
+        if (!remaining.remove(item.id) || (action != "pick" && action != "reword" && action != "squash" && action != "fixup")
+            || (todo.isEmpty() && (action == "squash" || action == "fixup")))
+            return {};
+        todo += (action == "reword" ? QByteArray("pick") : action.toLatin1()) + ' ' + item.id.toLatin1() + '\n';
+        if (action == "reword") {
+            auto message = item.message.toUtf8();
+            if (message.trimmed().isEmpty() || message.contains('\0') || message.size() > rebaseMessageLimit)
+                return {};
+            message.replace("\r\n", "\n");
+            if (!message.endsWith('\n'))
+                message += '\n';
+            todo += rewordPrefix();
+            for (const unsigned char byte : message)
+                todo += "\\0" + QByteArray::number(byte, 8).rightJustified(3, '0');
+            todo += rewordSuffix(executable) + '\n';
+        }
+        if (todo.size() > rebaseTodoLimit)
+            return {};
+    }
+    return todo;
+}
+
+bool safeRebasePaths(const QSet<QString> &paths)
+{
+    QSet<QString> folded;
+    for (const auto &path : paths)
+        folded.insert(path.toCaseFolded());
+    if (folded.size() != paths.size())
+        return false;
+    for (const auto &path : folded)
+        for (auto slash = path.lastIndexOf('/'); slash > 0; slash = path.lastIndexOf('/', slash - 1))
+            if (folded.contains(path.left(slash)))
+                return false;
+    return true;
+}
+
+QStringList rebaseArguments()
+{
+    return {"--no-replace-objects", "-c", "protocol.allow=never", "-c", "rerere.enabled=false",
+        "-c", "merge.renames=false", "-c", "merge.directoryRenames=false", "-c", "submodule.recurse=false",
+        "-c", "rebase.abbreviateCommands=false", "-c", "rebase.missingCommitsCheck=error", "rebase"};
+}
+
+void protectRebase(WritePlan &plan, const QString &branch, const QString &tip,
+                   const QSet<QString> &paths, WriteStep step)
+{
+    plan.recovery.paths = paths.values();
+    plan.recovery.paths.sort(Qt::CaseSensitive);
+    plan.recovery.refs = QStringList{branch};
+    plan.recovery.expectedRefs = {{branch, tip}};
+    plan.recovery.historyState = true;
+    plan.recovery.rebaseState = true;
+    step.scopes = Head | Refs | Index | (paths.isEmpty() ? 0u : Worktree);
+    step.environment.insert("GIT_EDITOR", "true");
+    plan.steps = {step};
+}
+
+QByteArray rebaseFile(const QDir &state, const QString &name)
+{
+    const auto path = state.filePath(name);
+    QFile file(path);
+    if (QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > 2 * rebaseTodoLimit)
+        return {};
+    const auto bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError)
+        return {};
+    return bytes.isEmpty() ? QByteArray("") : bytes;
+}
+
+bool safeRemainingTodo(const QByteArray &todo, const RebasePreview &preview, const QString &git)
+{
+    static const QRegularExpression octal(QStringLiteral("^(?:\\\\0[0-3][0-7]{2})+$"));
+    const auto prefix = rewordPrefix();
+    const auto suffix = rewordSuffix(git);
+    for (auto line : todo.split('\n')) {
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith('#'))
+            continue;
+        if (line.startsWith(prefix) && line.endsWith(suffix)) {
+            const auto encoded = line.mid(prefix.size(), line.size() - prefix.size() - suffix.size());
+            if (!octal.match(QString::fromLatin1(encoded)).hasMatch())
+                return false;
+            continue;
+        }
+        const auto pieces = line.simplified().split(' ');
+        if (pieces.size() < 2 || (pieces[0] != "pick" && pieces[0] != "reword" && pieces[0] != "squash" && pieces[0] != "fixup"))
+            return false;
+        const auto id = QString::fromLatin1(pieces[1]);
+        if (id.size() < 4 || std::count_if(preview.commits.cbegin(), preview.commits.cend(),
+            [&](const RebaseCommit &commit) { return commit.id.startsWith(id); }) != 1)
+            return false;
+    }
+    return true;
+}
+
+bool prepareRebaseFinish(const WriteTarget &target, const QString &executable, git_repository *repo, WritePlan &plan)
+{
+    const QDir state(QDir(target.gitDirectory).filePath("rebase-merge"));
+    if (!state.exists() || QFileInfo(state.absolutePath()).isSymLink()
+        || QFileInfo::exists(state.filePath("autostash")) || QFileInfo::exists(state.filePath("update-refs"))
+        || QFileInfo::exists(state.filePath("rewritten")))
+        return false;
+    const auto branch = QString::fromUtf8(rebaseFile(state, "head-name").trimmed());
+    const auto tip = QString::fromLatin1(rebaseFile(state, "orig-head").trimmed());
+    const auto onto = QString::fromLatin1(rebaseFile(state, "onto").trimmed());
+    if (!branch.startsWith("refs/heads/"))
+        return false;
+    git_oid ref{};
+    if (git_reference_name_to_id(&ref, repo, branch.toUtf8().constData()) != 0 || oidString(&ref) != tip)
+        return false;
+    QSet<QString> paths;
+    RebasePreview preview;
+    if (!readRebaseRange(repo, tip, onto, preview, &paths, &target) || !safeRebasePaths(paths))
+        return false;
+    if (!plan.conflictFinish->abort) {
+        const auto todo = rebaseFile(state, "git-rebase-todo");
+        if (todo.isNull() || !safeRemainingTodo(todo, preview, executable))
+            return false;
+    }
+    auto arguments = rebaseArguments();
+    arguments << (plan.conflictFinish->abort ? "--abort" : "--continue");
+    protectRebase(plan, branch, tip, paths, {arguments, 0, {}});
+    return true;
+}
+
 } // namespace
 
-bool prepareConflictFinish(const WriteTarget &target, WritePlan &plan)
+RebasePreview readRebasePreview(const WriteTarget &target, const QString &upstream)
+{
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!target.bare && lib.initialized && git_repository_open(&raw, target.directory.toUtf8().constData()) == 0) {
+        const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+        return inspectRebase(repo.get(), upstream);
+    }
+    RebasePreview failed;
+    failed.error = QObject::tr("The repository is unavailable for rebase.");
+    return failed;
+}
+
+bool prepareRebaseWrite(const WriteTarget &target, const QString &executable, WritePlan &plan)
+{
+    if (!plan.rebase || !plan.expectedHead || target.bare)
+        return false;
+    core::detail::Libgit2Session lib;
+    git_repository *raw = nullptr;
+    if (!lib.initialized || git_repository_open(&raw, target.directory.toUtf8().constData()) != 0)
+        return false;
+    const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
+    const auto &request = *plan.rebase;
+    const auto preview = inspectRebase(repo.get(), request.upstream);
+    if (!preview.error.isEmpty() || preview.head != plan.expectedHead->id || preview.branch != plan.expectedHead->branch
+        || preview.onto != request.onto || preview.base != request.base || !cleanTrackedTree(target, executable))
+        return false;
+    RebasePreview checked;
+    QSet<QString> paths;
+    if (!readRebaseRange(repo.get(), preview.head, preview.onto, checked, &paths, &target) || !safeRebasePaths(paths))
+        return false;
+
+    auto arguments = rebaseArguments();
+    arguments << "--merge" << "--no-rebase-merges" << "--no-update-refs" << "--no-autostash" << "--no-fork-point"
+              << "--no-autosquash" << "--reapply-cherry-picks" << "--empty=keep" << "-Xno-renames";
+    QMap<QString, QString> environment{{"GIT_SEQUENCE_EDITOR", "true"}};
+    if (request.interactive) {
+        const auto todo = todoFor(request, preview, executable);
+        if (todo.isEmpty())
+            return false;
+        arguments << "--interactive" << "--force-rebase";
+        environment["GIT_SEQUENCE_EDITOR"] = QString::fromUtf8(shellArgument(QDir::fromNativeSeparators(
+            QCoreApplication::applicationFilePath())) + " --gitlane-sequence-editor");
+        environment["GITLANE_REBASE_TODO"] = QString::fromLatin1(todo.toBase64());
+    }
+    arguments << "--onto" << preview.onto << preview.base;
+    protectRebase(plan, "refs/heads/" + preview.branch, preview.head, paths, {arguments, 0, {}, false, environment});
+    return true;
+}
+
+int writeRebaseSequence(const QString &todoPath)
+{
+    const QFileInfo target(todoPath);
+    const auto todo = QByteArray::fromBase64(qgetenv("GITLANE_REBASE_TODO"));
+    if (target.fileName() != "git-rebase-todo" || target.isSymLink() || !target.isFile()
+        || todo.isEmpty() || todo.size() > rebaseTodoLimit || todo.contains('\0'))
+        return 1;
+    QSaveFile file(target.absoluteFilePath());
+    return file.open(QIODevice::WriteOnly) && file.write(todo) == todo.size() && file.commit() ? 0 : 1;
+}
+
+bool prepareConflictFinish(const WriteTarget &target, const QString &executable, WritePlan &plan)
 {
     if (!plan.expectedHead || target.bare)
         return false;
@@ -175,6 +479,19 @@ bool prepareConflictFinish(const WriteTarget &target, WritePlan &plan)
         return false;
     const std::unique_ptr<git_repository, decltype(&git_repository_free)> repo(raw, git_repository_free);
     const auto state = git_repository_state(repo.get());
+    if (request.operation == "rebase") {
+        if (state != GIT_REPOSITORY_STATE_REBASE_MERGE && state != GIT_REPOSITORY_STATE_REBASE_INTERACTIVE)
+            return false;
+        if (!request.abort) {
+            git_index *rawIndex = nullptr;
+            if (git_repository_index(&rawIndex, repo.get()) != 0)
+                return false;
+            const std::unique_ptr<git_index, decltype(&git_index_free)> index(rawIndex, git_index_free);
+            if (git_index_read(index.get(), 1) != 0 || git_index_has_conflicts(index.get()))
+                return false;
+        }
+        return prepareRebaseFinish(target, executable, repo.get(), plan);
+    }
     if (!((request.operation == "merge" && state == GIT_REPOSITORY_STATE_MERGE)
         || (request.operation == "cherry-pick" && state == GIT_REPOSITORY_STATE_CHERRYPICK)
         || (request.operation == "revert" && state == GIT_REPOSITORY_STATE_REVERT)))

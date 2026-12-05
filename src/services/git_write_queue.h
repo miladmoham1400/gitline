@@ -37,6 +37,7 @@ struct WriteStep
     unsigned scopes = 0;
     QByteArray input;
     bool network = false;
+    QMap<QString, QString> environment = {};
 };
 
 struct RecoverySpec
@@ -46,6 +47,7 @@ struct RecoverySpec
     bool branchConfig = false;
     QMap<QString, QString> expectedRefs;
     bool historyState = false;
+    bool rebaseState = false;
 };
 
 struct ExpectedWriteHead
@@ -68,6 +70,7 @@ struct WritePlan
     std::optional<HistoryRequest> history = std::nullopt;
     std::optional<ConflictResolution> conflict = std::nullopt;
     std::optional<ConflictFinish> conflictFinish = std::nullopt;
+    std::optional<RebaseRequest> rebase = std::nullopt;
 };
 
 struct WritePreview

@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — None
-- Next step — Start [GL-020](docs/tasks.md#gl-020) on a fresh branch from updated main.
+- Next step — Start [GL-021](docs/tasks.md#gl-021) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -34,7 +34,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-017](docs/tasks.md#gl-017) | DONE |
 | [GL-018](docs/tasks.md#gl-018) | DONE |
 | [GL-019](docs/tasks.md#gl-019) | DONE |
-| [GL-020](docs/tasks.md#gl-020) | TODO |
+| [GL-020](docs/tasks.md#gl-020) | DONE |
 | [GL-021](docs/tasks.md#gl-021) | TODO |
 | [GL-022](docs/tasks.md#gl-022) | TODO |
 | [GL-023](docs/tasks.md#gl-023) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-020 / codex/gl-020
+- Completed — Added a sidebar drag-to-rebase preview, standard replay, and an interactive planner for reorder, reword, squash, and fixup. GitLane verifies both refs before rewriting. The conflict editor can continue or abort a supported rebase. Protected undo records include the native rebase state. See the [rebase workflow and limits](docs/rebase.md).
+- Verified — Linux Release build, 34 Core checks, 28 Qt Quick checks, application and repository smoke, and an AppImage smoke at 23,276,024 download bytes and 61,517,562 extracted bytes. The packaged sequence editor ran headlessly. Real Git fixtures checked commit order, parent links, message contents, stale upstream rejection, the final-conflict continuation case, and recovery through continue and abort. The focused fixtures also passed on Ubuntu 24.04 with Git 2.43.0. All 10,000-file refresh scenarios remained under 100 ms execution time.
+- Next step — Start GL-021. Use the existing journal inspection and protected undo APIs to complete the interrupted operation workflow, retention, and recovery coverage.
+
+## Previous GL-019 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-019 / codex/gl-019
 - Completed — Added an editor for Base, Ours, and Theirs with per-hunk choices, manual text edits, binary side selection, and grouped rename resolution. Conflict staging and native continuation or abort use the protected write queue. See the [editor workflow and limits](docs/conflict-editor.md).

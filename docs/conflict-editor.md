@@ -8,6 +8,6 @@ A rename conflict can occupy several index paths. For a recognized rename group,
 
 GitLane checks the index stages and working files again immediately before staging. If another process changed the conflict, reopen it to load the latest state. The write queue journals the affected files and index. **Undo history** restores the last action if its recorded state still matches.
 
-After you resolve all paths, **Continue** resumes a merge or a single cherry-pick or revert. **Abort operation** requires confirmation and can be used before or after staging resolutions. Native Git may refuse abort when worktree changes obstruct it. Sequenced operations and rebase lifecycle controls are outside this editor's continue and abort flow. GitLane also refuses to abort a merge with a pending autostash.
+After you resolve all paths, **Continue** resumes a merge, a single cherry-pick or revert, or a supported [rebase](rebase.md). **Abort operation** requires confirmation and can be used before or after staging resolutions. Native Git may refuse abort when worktree changes obstruct it. The editor supports single cherry-pick and revert operations. Use Git directly for sequences of cherry-picks or reverts. GitLane also refuses to abort a merge with a pending autostash.
 
 Run Core's `resolvesRealGitConflicts` test and Qt Quick's `ConflictEditorView` test to verify staging, rename resolution, and the continuation and abort controls.

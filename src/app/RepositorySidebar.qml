@@ -7,6 +7,8 @@ Rectangle {
     property var rows: []
     property bool writable
     property bool historyWritable
+    property bool rebaseWritable
+    signal rebaseRequested(string upstream)
     property bool historyCanUndo
     property var historyHead: ({})
     property var mergePreview: ({})
@@ -79,6 +81,14 @@ Rectangle {
         cancelMerge.forceActiveFocus()
     }
 
+    function previewRebase(row) {
+        if (!rebaseWritable || row.head || (!row.local && !row.remote))
+            return
+        forceActiveFocus()
+        mode = ""
+        rebaseRequested((row.local ? "refs/heads/" : "refs/remotes/") + row.name)
+    }
+
     Text {
         id: result
         anchors.bottom: parent.bottom
@@ -136,15 +146,21 @@ Rectangle {
         delegate: Rectangle {
             id: refRow
             readonly property var refData: modelData
-            objectName: modelData.local ? "historyBranch:" + modelData.name : ""
+            objectName: modelData.local || modelData.remote ? "historyBranch:" + modelData.name : ""
             width: ListView.view.width
             height: modelData.heading ? 34 : 29
             radius: 5
-            activeFocusOnTab: !!modelData.local || !!modelData.tag
+            activeFocusOnTab: !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
             Accessible.role: Accessible.Button
             Accessible.name: modelData.label
-            Accessible.onPressAction: if (activeFocusOnTab) sidebar.openEditor("edit", modelData)
-            Keys.onReturnPressed: if (activeFocusOnTab) sidebar.openEditor("edit", modelData)
+            Accessible.onPressAction: if (activeFocusOnTab) {
+                if (modelData.remote) sidebar.previewRebase(modelData)
+                else sidebar.openEditor("edit", modelData)
+            }
+            Keys.onReturnPressed: if (activeFocusOnTab) {
+                if (modelData.remote) sidebar.previewRebase(modelData)
+                else sidebar.openEditor("edit", modelData)
+            }
             border.color: activeFocus || mergeDrop.containsDrag ? theme.accent : "transparent"
             Item {
                 id: dragPoint
@@ -160,11 +176,17 @@ Rectangle {
                 id: mergeDrop
                 anchors.fill: parent
                 keys: ["gitlane-local-branch"]
-                enabled: !!modelData.head && !!modelData.local && sidebar.historyWritable
+                enabled: (!!modelData.head && !!modelData.local && sidebar.historyWritable)
+                    || (!modelData.head && (!!modelData.local || !!modelData.remote) && sidebar.rebaseWritable)
+                onEntered: {
+                    var source = drag.source ? drag.source.refData : null
+                    drag.accepted = !!source && !!source.local && (modelData.head ? !source.head : !!source.head)
+                }
                 onDropped: {
                     if (drop.source && drop.source.refData) {
                         drop.acceptProposedAction()
-                        sidebar.previewMerge(drop.source.refData)
+                        if (modelData.head) sidebar.previewMerge(drop.source.refData)
+                        else sidebar.previewRebase(modelData)
                     }
                 }
             }
@@ -172,8 +194,9 @@ Rectangle {
             MouseArea {
                 id: refPointer
                 anchors.fill: parent
-                enabled: !!modelData.local || !!modelData.tag
-                readonly property bool canDrag: !!modelData.local && !modelData.head && sidebar.historyWritable
+                enabled: !!modelData.local || !!modelData.tag || (!!modelData.remote && sidebar.rebaseWritable)
+                readonly property bool canDrag: !!modelData.local
+                    && (modelData.head ? sidebar.rebaseWritable : sidebar.historyWritable)
                 property bool dragging: false
                 property bool suppressClick: false
                 property point origin
@@ -199,7 +222,10 @@ Rectangle {
                     dragging = false
                 }
                 onCanceled: dragging = false
-                onClicked: if (!suppressClick && sidebar.mode === "") sidebar.openEditor("edit", modelData)
+                onClicked: if (!suppressClick && sidebar.mode === "") {
+                    if (modelData.remote) sidebar.previewRebase(modelData)
+                    else sidebar.openEditor("edit", modelData)
+                }
             }
             color: modelData.head ? theme.accentFill : "transparent"
 
@@ -316,6 +342,14 @@ Rectangle {
             enabled: sidebar.historyWritable && !!sidebar.historyHead.branch
             label: qsTr("Preview merge")
             onTriggered: sidebar.previewMerge(sidebar.target)
+        }
+
+        ShellButton {
+            theme: sidebar.theme
+            visible: sidebar.mode === "edit" && !!sidebar.target.local && !sidebar.target.head
+            enabled: sidebar.rebaseWritable
+            label: qsTr("Preview rebase")
+            onTriggered: sidebar.previewRebase(sidebar.target)
         }
 
         RowLayout {

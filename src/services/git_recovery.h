@@ -36,7 +36,7 @@ public:
 private:
     QJsonObject load(const QString &id) const;
     bool save(const QString &id, const QJsonObject &record) const;
-    QJsonObject capture(unsigned scopes, const QStringList &paths, const QStringList &refs, bool branchConfig = false, bool historyState = false) const;
+    QJsonObject capture(unsigned scopes, const QStringList &paths, const QStringList &refs, bool branchConfig = false, bool historyState = false, bool rebaseState = false) const;
 
     const WriteTarget &target_;
 };
