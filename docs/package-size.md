@@ -1,6 +1,6 @@
 # Release package size baseline
 
-GL-003 produces one test artifact, a Linux x86_64 AppImage built with Qt 5.14.2 and libgit2 1.9.7. The test image uses the pinned x86_64 type-2 runtime with zstd-compressed SquashFS. Build Windows NSIS and portable ZIP in GL-017, and measure macOS DMG and Flatpak when their packages are built in GL-033. Set each new format's cap from its own smallest verified build. The AppImage is not a size proxy for those formats.
+GL-003 produces one test artifact, a Linux x86_64 AppImage built with Qt 5.14.2 and libgit2 1.9.7. The test image uses the pinned x86_64 type-2 runtime with zstd-compressed SquashFS. Measure the Windows milestone NSIS and portable ZIP in [GL-034](tasks.md#gl-034), and macOS DMG and Flatpak when built in [GL-033](tasks.md#gl-033). Set each new format's cap from its own smallest verified build. The AppImage is not a size proxy for those formats.
 
 ## Measured baseline and caps
 
@@ -12,7 +12,7 @@ Local Release build on Ubuntu 26.04 x86_64 using GCC 15.2 and the pinned SDKs. B
 | zstd level 19 | 24,369,656 | 67,330,056 |
 | Initial caps, rounded up to whole MiB | 25,165,824 | 68,157,440 |
 
-The [Ubuntu 24.04 CI build](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) measured **24,361,464 download bytes** and **67,289,280 extracted payload bytes** in the [test artifact](https://github.com/miladmoham1400/gitline/actions/runs/46902610310/artifacts/15617505151). CI checks both caps. Review any cap change alongside the package contents and a clean startup result.
+The [Ubuntu 24.04 CI build](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) measured **24,361,464 download bytes** and **67,289,280 extracted payload bytes** in the [test artifact](https://github.com/miladmoham1400/gitline/actions/runs/46902610310/artifacts/15617505151). CI checks both caps. Review any cap change alongside the package contents and a clean startup result. The [v0.5 Linux release notes](release-v0.5.md) compare verified v0.1 and v0.5 candidate sizes.
 
 ## Reproduce and inspect the AppImage
 

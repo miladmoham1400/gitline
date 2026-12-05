@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-024](docs/tasks.md#gl-024)
-- Current owner — Milad
-- Working branch — codex/gl-024
-- Next step — Build and verify the Linux v0.5 candidate and record release evidence.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — None
+- Next step — Start [GL-025](docs/tasks.md#gl-025) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -38,7 +38,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-021](docs/tasks.md#gl-021) | DONE |
 | [GL-022](docs/tasks.md#gl-022) | DONE |
 | [GL-023](docs/tasks.md#gl-023) | DONE |
-| [GL-024](docs/tasks.md#gl-024) | IN_PROGRESS |
+| [GL-024](docs/tasks.md#gl-024) | DONE |
 | [GL-025](docs/tasks.md#gl-025) | TODO |
 | [GL-026](docs/tasks.md#gl-026) | TODO |
 | [GL-027](docs/tasks.md#gl-027) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-024 / codex/gl-024
+- Completed — Built the v0.5.0 Linux x86_64 AppImage from `2512ec6d4f2d29593cdc11f0148ecffea5810f93`. The [release notes](docs/release-v0.5.md) record the exact artifact hash, size comparison, known issues, and clean-system evidence. The candidate and checksum manifest are under `build/gl024/package/`.
+- Verified — 45 Core checks and 38 Qt Quick checks passed. The exact AppImage passed startup and repository smoke on SDK-free Ubuntu 24.04 with Git 2.43 in both offscreen and Xvfb/xcb. Packaged GUI checks exercised stage, commit, stash, undo, file inspection, and profile persistence. Download and extracted sizes stayed within the package caps.
+- Next step — Start GL-025. GL-034 retains Windows verification and publication. Reuse the recorded candidate revision for companion packages.
+
+## Previous GL-023 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-023 / codex/gl-023
 - Completed — Added a keyboard command palette with fuzzy matching and contextual actions, three themes, named profiles, shortcut validation, and JSON overrides per canonical worktree. Added rename-following file history, libgit2 line blame, and reviewed Git Flow start and finish helpers. See the [productivity workflow](docs/productivity.md).
