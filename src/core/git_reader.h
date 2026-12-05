@@ -23,6 +23,7 @@ struct RepositoryRef
     RefKind kind;
     std::string name;
     std::string id;
+    std::string directId;
 };
 
 struct WorkingTreeStatus;
@@ -48,6 +49,7 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     const std::string &utf8Path, const RepositorySnapshot *previous = nullptr,
     bool refreshHead = true, bool refreshRefs = true);
 
+bool validLocalRefName(const std::string &name, bool tag);
 std::string readCommitTemplatePath(const std::string &directory);
 std::string readCommitMessage(const std::string &directory, const std::string &id);
 

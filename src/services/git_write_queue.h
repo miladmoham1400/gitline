@@ -5,6 +5,7 @@
 #include "git_cli.h"
 
 #include <QObject>
+#include <QMap>
 #include <QStringList>
 #include <QThread>
 #include <QVector>
@@ -38,6 +39,8 @@ struct RecoverySpec
 {
     QStringList paths;
     QStringList refs;
+    bool branchConfig = false;
+    QMap<QString, QString> expectedRefs;
 };
 
 struct ExpectedWriteHead

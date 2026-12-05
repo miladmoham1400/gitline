@@ -247,19 +247,22 @@ void AppViewModel::openRepository(const QString &path)
         QString settingsKey;
         WriteTarget writeTarget;
         bool sidebarVisible = true;
+        QStringList pinned, hidden;
         if (snapshot) {
             const QFileInfo directory(QString::fromUtf8(snapshot->directory.c_str()));
             settingsKey = directory.canonicalFilePath();
             if (settingsKey.isEmpty())
                 settingsKey = directory.absoluteFilePath();
             sidebarVisible = repositorySidebarVisible(settingsKey);
+            pinned = repositoryRefPreference(settingsKey, "pinnedRefs");
+            hidden = repositoryRefPreference(settingsKey, "hiddenRefs");
             writeTarget = WriteTarget::fromPaths(QString::fromUtf8(snapshot->directory.c_str()),
                                                  QString::fromUtf8(snapshot->gitDirectory.c_str()),
                                                  QString::fromUtf8(snapshot->commonDirectory.c_str()), snapshot->bare);
         } else {
             logGitEvent(GitLogEvent::RepositoryUnavailable);
         }
-        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible, writeTarget] {
+        QMetaObject::invokeMethod(this, [this, id, snapshot = std::move(snapshot), settingsKey, sidebarVisible, writeTarget, pinned, hidden] {
             auto session = findSession(sessions_, id);
             if (session == sessions_.end())
                 return;
@@ -269,6 +272,8 @@ void AppViewModel::openRepository(const QString &path)
             session->settingsKey = settingsKey;
             session->writeTarget = writeTarget;
             session->sidebarVisible = sidebarVisible;
+            session->pinnedRefs = pinned;
+            session->hiddenRefs = hidden;
             if (priorPath != pathFromSnapshot(*session))
                 emit tabsChanged();
             emit startupChanged();
@@ -348,7 +353,7 @@ QVariantList fileRows(const RepoSession *session, bool staged)
 
 bool sameRef(const core::RepositoryRef &a, const core::RepositoryRef &b)
 {
-    return a.id == b.id && a.name == b.name && a.kind == b.kind;
+    return a.id == b.id && a.directId == b.directId && a.name == b.name && a.kind == b.kind;
 }
 
 } // namespace
@@ -641,9 +646,144 @@ void AppViewModel::undoDiscard()
     emit workingStatusChanged();
 }
 
+void AppViewModel::toggleHiddenRefs()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session != sessions_.end()) {
+        session->showingHiddenRefs = !session->showingHiddenRefs;
+        emit startupChanged();
+    }
+}
+
+bool AppViewModel::refCanUndo() const
+{
+    const auto *session = activeSession();
+    return session && !session->lastRefChange.isEmpty();
+}
+
+void AppViewModel::undoRefChange()
+{
+    if (!changesWritable() || !refCanUndo())
+        return;
+    auto session = findSession(sessions_, activeId_);
+    session->writingCommit = session->writingPatch = session->writingDiscard = session->undoingDiscard = false;
+    session->writingRef = session->undoingRef = true;
+    session->writeFeedback = tr("Undoing ref change…");
+    session->writeError = false;
+    session->changesWrite = undoWrite(session->id, session->lastRefChange);
+    emit workingStatusChanged();
+}
+
+void AppViewModel::changeRef(const QString &action, const QString &name, const QString &value,
+                              const QString &message)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->snapshot)
+        return;
+    const auto &snapshot = *session->snapshot;
+    const bool tag = action == "tag" || action == "deleteTag";
+    const auto found = std::find_if(snapshot.refs.begin(), snapshot.refs.end(), [&](const core::RepositoryRef &ref) {
+        return ref.kind == (tag ? core::RefKind::Tag : core::RefKind::Local)
+            && QString::fromStdString(ref.name) == name;
+    });
+    if (action == "pin" || action == "hide") {
+        if (found == snapshot.refs.end())
+            return;
+        auto &list = action == "pin" ? session->pinnedRefs : session->hiddenRefs;
+        if (!list.removeAll(name))
+            list << name;
+        const auto key = session->settingsKey;
+        const QString setting = action == "pin" ? "pinnedRefs" : "hiddenRefs";
+        QMetaObject::invokeMethod(worker_, [key, setting, list] {
+            saveRepositoryRefPreference(key, setting, list);
+        }, Qt::QueuedConnection);
+        emit startupChanged();
+        return;
+    }
+    if (!changesWritable())
+        return;
+
+    const auto fail = [&] {
+        session->writeError = true;
+        session->writeFeedback = tr("Choose a valid ref name and an existing commit.");
+        emit workingStatusChanged();
+    };
+    const bool creating = action == "branch" || action == "tag";
+    const auto valid = [](const QString &input, bool isTag) {
+        return core::validLocalRefName(input.toUtf8().toStdString(), isTag);
+    };
+    if (!valid(name, tag) || (creating ? found != snapshot.refs.end() : found == snapshot.refs.end())
+        || (action == "rename" && (name == value || !valid(value, false)))) {
+        fail();
+        return;
+    }
+
+    const QString full = (tag ? "refs/tags/" : "refs/heads/") + name;
+    const bool current = !tag && snapshot.head.name == name.toStdString();
+    unsigned scopes = Refs;
+    bool protectedWrite = true;
+    RecoverySpec recovery{{}, {full}};
+    recovery.expectedRefs.insert(full, creating ? QString{} : QString::fromStdString(found->directId));
+    QStringList arguments;
+    QString description;
+    if (creating) {
+        const auto oid = session->selectedCommit.isEmpty() ? QString::fromStdString(snapshot.head.id)
+                                                           : session->selectedCommit;
+        if (oid.isEmpty() || (tag && value == "annotated" && message.trimmed().isEmpty())
+            || message.toUtf8().size() > 64 * 1024 || message.contains(QChar::Null)) {
+            fail();
+            return;
+        }
+        if (tag) {
+            arguments << "tag";
+            if (value == "annotated")
+                arguments << "--annotate" << "--file=-";
+            else
+                arguments << "--no-sign";
+            description = tr("Create tag");
+        } else {
+            arguments << "branch" << "--no-track";
+            description = tr("Create branch");
+        }
+        arguments << "--" << name << oid;
+    } else if (action == "rename") {
+        arguments << "branch" << "--move" << "--" << name << value;
+        recovery.refs << "refs/heads/" + value;
+        recovery.expectedRefs.insert("refs/heads/" + value, QString{});
+        recovery.branchConfig = true;
+        if (current)
+            scopes |= Head;
+        description = tr("Rename branch");
+    } else if (action == "deleteBranch" || action == "deleteTag") {
+        if (current) {
+            session->writeError = true;
+            session->writeFeedback = tr("Switch to another branch before deleting this branch.");
+            emit workingStatusChanged();
+            return;
+        }
+        arguments << (tag ? "tag" : "branch") << "--delete" << "--" << name;
+        recovery.branchConfig = !tag;
+        description = tag ? tr("Delete tag") : tr("Delete branch");
+    } else if (action == "checkout") {
+        if (current)
+            return;
+        arguments << "switch" << "--no-guess" << "--no-overwrite-ignore" << "--" << name;
+        scopes = Head | Index | Worktree;
+        protectedWrite = false;
+        recovery = {};
+        description = tr("Switch branch");
+    } else {
+        return;
+    }
+    const auto input = tag && value == "annotated" ? message.toUtf8() : QByteArray{};
+    submitChangesPlan({{{arguments, scopes, input}}, protectedWrite, recovery, description, expectedHead(snapshot)}, false);
+    session->writingRef = true;
+}
+
 void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
 {
     auto session = findSession(sessions_, activeId_);
+    session->writingRef = session->undoingRef = false;
     session->writingCommit = commit;
     session->writingDiscard = discard;
     session->writingPatch = plan.patchGuard.has_value();
@@ -664,7 +804,12 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         return;
     const bool success = result.state == WriteState::Succeeded;
     session->changesWrite = 0;
-    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree);
+    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree | (session->writingRef ? Refs : 0u));
+    if (session->writingRef && !session->undoingRef && !result.recoveryId.isEmpty()
+        && (result.affectedScopes & Refs))
+        session->lastRefChange = result.recoveryId;
+    if (success && session->undoingRef)
+        session->lastRefChange.clear();
     if (session->writingDiscard && !result.recoveryId.isEmpty() && (result.affectedScopes & Worktree))
         session->lastDiscard = result.recoveryId;
     if (success && session->undoingDiscard)
@@ -673,7 +818,8 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     if (success) {
         session->writeFeedback = session->writingCommit ? tr("Commit saved.")
             : session->writingDiscard ? tr("Changes discarded.")
-            : session->undoingDiscard ? tr("Discard undone.") : QString{};
+            : session->undoingDiscard ? tr("Discard undone.")
+            : session->writingRef ? tr("Repository refs updated.") : QString{};
         if (session->writingCommit) {
             if (session->writingAmend)
                 session->amendDraft.clear();
@@ -689,9 +835,11 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     } else if (result.state == WriteState::StalePatch) {
         session->writeFeedback = tr("The file or index changed. Review the latest diff and try again.");
     } else if (result.state == WriteState::RecoveryConflict) {
-        session->writeFeedback = tr("Undo stopped because the repository changed after the discard.");
+        session->writeFeedback = tr("Undo stopped because the repository changed after the operation.");
     } else if (result.state == WriteState::StaleHead) {
         session->writeFeedback = tr("HEAD changed. Review the current branch and try again.");
+    } else if (session->writingRef) {
+        session->writeFeedback = tr("Git refused the ref operation. Check branch state, local edits, and linked worktrees.");
     } else if (session->writingPatch) {
         session->writeFeedback = tr("Git rejected the patch. Review the current diff and try again.");
     } else {
@@ -726,7 +874,7 @@ void AppViewModel::applyRefresh(int id, const RefreshResult &result)
     if (result.status)
         snapshot->status = result.status;
     session->statusFailed = result.failed;
-    if (result.status || result.failed)
+    if (result.status || result.failed || (session->writingRef && result.metadata))
         session->awaitingWriteRefresh = false;
     if (historyChanged && session->amendCommit && !session->changesWrite
         && snapshot->head.id != session->snapshot->head.id) {
@@ -919,16 +1067,31 @@ QVariantList AppViewModel::sidebarRows() const
 
     const QStringList headings{tr("Local branches"), tr("Remote branches"), tr("Tags"), tr("Stashes")};
     int previousKind = -1;
-    for (const auto &ref : snapshot.refs) {
+    auto addRef = [&](const core::RepositoryRef &ref) {
         const auto kind = static_cast<int>(ref.kind);
+        const bool local = ref.kind == core::RefKind::Local;
+        const bool tag = ref.kind == core::RefKind::Tag;
+        const bool current = local && snapshot.head.state == core::HeadState::Branch && snapshot.head.name == ref.name;
+        const auto name = QString::fromStdString(ref.name);
+        const bool hidden = local && session->hiddenRefs.contains(name);
+        if (hidden && !current && !session->showingHiddenRefs)
+            return;
         if (kind != previousKind)
             append(headings[kind], true, false);
-        const bool current = ref.kind == core::RefKind::Local && snapshot.head.state == core::HeadState::Branch
-            && snapshot.head.name == ref.name;
-        const QString label = QString::fromUtf8(ref.name.c_str());
-        append(current ? tr("HEAD  %1").arg(label) : label, false, current);
+        const bool pinned = local && session->pinnedRefs.contains(name);
+        QString label = current ? tr("HEAD  %1").arg(name) : name;
+        if (pinned)
+            label = tr("★ %1").arg(label);
+        rows.append(QVariantMap{{"label", label}, {"heading", false}, {"head", current}, {"name", name},
+                                {"local", local}, {"tag", tag}, {"pinned", pinned}, {"hidden", hidden}});
         previousKind = kind;
-    }
+    };
+    for (const auto &ref : snapshot.refs)
+        if (ref.kind == core::RefKind::Local && session->pinnedRefs.contains(QString::fromStdString(ref.name)))
+            addRef(ref);
+    for (const auto &ref : snapshot.refs)
+        if (ref.kind != core::RefKind::Local || !session->pinnedRefs.contains(QString::fromStdString(ref.name)))
+            addRef(ref);
     return rows;
 }
 

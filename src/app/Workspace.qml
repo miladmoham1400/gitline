@@ -10,6 +10,10 @@ Shell {
     operationName: appViewModel.operationName
     repositoryTabs: appViewModel.repositoryTabs
     sidebarRows: appViewModel.sidebarRows
+    refCanUndo: appViewModel.refCanUndo
+    onRefRequested: appViewModel.changeRef(action, name, value, message)
+    onHiddenRefsRequested: appViewModel.toggleHiddenRefs()
+    onRefUndoRequested: appViewModel.undoRefChange()
     activeRepository: appViewModel.activeRepository
     sidebarVisible: appViewModel.sidebarVisible
     stagedFiles: appViewModel.stagedFiles

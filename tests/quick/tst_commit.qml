@@ -28,6 +28,23 @@ GitLane.Workspace {
             }, 10000)
         }
 
+        function test_createsBranchThroughSidebar() {
+            click("newBranchButton")
+            var name = findChild(app, "refNameInput")
+            verify(name && name.activeFocus)
+            name.text = "quick-sidebar"
+            click("saveRefButton")
+            tryVerify(function() {
+                if (appViewModel.changesBusy)
+                    return false
+                var rows = appViewModel.sidebarRows
+                for (var i = 0; i < rows.length; ++i)
+                    if (rows[i].name === "quick-sidebar")
+                        return true
+                return false
+            }, 10000)
+        }
+
         function test_stageToCommitAndAmend() {
             click("showWorkingChanges")
             var message = findChild(app, "commitMessageInput")
