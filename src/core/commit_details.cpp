@@ -66,28 +66,28 @@ void flattenFolder(Folder &folder, const std::string &prefix, int depth, CommitD
     }
 }
 
-void readChangedFiles(git_repository *repository, git_commit *commit, CommitDetails &details)
+void readChangedFiles(git_repository *repository, git_commit *commit, git_commit *comparison, CommitDetails &details)
 {
     git_tree *rawTree = nullptr;
     if (git_commit_tree(&rawTree, commit) != 0)
         return;
     const std::unique_ptr<git_tree, decltype(&git_tree_free)> tree(rawTree, git_tree_free);
-    std::unique_ptr<git_tree, decltype(&git_tree_free)> base(nullptr, git_tree_free);
-
-    if (git_commit_parentcount(commit) > 0) {
+    std::unique_ptr<git_commit, decltype(&git_commit_free)> parent(nullptr, git_commit_free);
+    if (!comparison && git_commit_parentcount(commit) > 0) {
         git_commit *rawParent = nullptr;
         if (git_commit_parent(&rawParent, commit, 0) != 0)
             return;
-        const std::unique_ptr<git_commit, decltype(&git_commit_free)> parent(rawParent, git_commit_free);
-        git_tree *rawBase = nullptr;
-        if (git_commit_tree(&rawBase, parent.get()) != 0)
-            return;
-        base.reset(rawBase);
-    } else {
+        parent.reset(rawParent);
+        comparison = parent.get();
+    } else if (!comparison) {
         const char *header = git_commit_raw_header(commit);
         if (header && std::string_view(header).find("\nparent ") != std::string_view::npos)
-            return; // A shallow boundary has parents in its object but no available comparison tree.
+            return;
     }
+    git_tree *rawBase = nullptr;
+    if (comparison && git_commit_tree(&rawBase, comparison) != 0)
+        return;
+    const std::unique_ptr<git_tree, decltype(&git_tree_free)> base(rawBase, git_tree_free);
 
     git_diff_options options = GIT_DIFF_OPTIONS_INIT;
     options.flags |= GIT_DIFF_INCLUDE_TYPECHANGE;
@@ -109,7 +109,8 @@ void readChangedFiles(git_repository *repository, git_commit *commit, CommitDeta
 
 } // namespace
 
-std::shared_ptr<const CommitDetails> readCommitDetails(const std::string &directory, const std::string &id)
+std::shared_ptr<const CommitDetails> readCommitDetails(const std::string &directory, const std::string &id,
+                                                      const std::string &baseId)
 {
     detail::Libgit2Session library;
     git_oid oid{};
@@ -139,7 +140,13 @@ std::shared_ptr<const CommitDetails> readCommitDetails(const std::string &direct
         details->message = message;
     for (unsigned int i = 0; i < git_commit_parentcount(commit.get()); ++i)
         details->parents.push_back(oidText(git_commit_parent_id(commit.get(), i)));
-    readChangedFiles(repository.get(), commit.get(), *details);
+    git_commit *rawBase = nullptr;
+    if (!baseId.empty() && (baseId.size() != GIT_OID_SHA1_HEXSIZE || git_oid_fromstr(&oid, baseId.c_str()) != 0
+        || git_commit_lookup(&rawBase, repository.get(), &oid) != 0))
+        return {};
+    const std::unique_ptr<git_commit, decltype(&git_commit_free)> base(rawBase, git_commit_free);
+    details->comparisonBase = baseId;
+    readChangedFiles(repository.get(), commit.get(), base.get(), *details);
     return details;
 }
 

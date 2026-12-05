@@ -23,6 +23,7 @@ struct ChangedPath
 struct CommitDetails
 {
     std::string id;
+    std::string comparisonBase;
     std::string author;
     std::string email;
     std::string message;
@@ -34,6 +35,7 @@ struct CommitDetails
     std::vector<ChangedPath> paths;
 };
 
-std::shared_ptr<const CommitDetails> readCommitDetails(const std::string &directory, const std::string &id);
+std::shared_ptr<const CommitDetails> readCommitDetails(const std::string &directory, const std::string &id,
+                                                      const std::string &baseId = {});
 
 } // namespace gitlane::core

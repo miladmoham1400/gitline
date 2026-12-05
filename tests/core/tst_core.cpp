@@ -153,6 +153,190 @@ private slots:
         QCOMPARE(finished.takeFirst()[0].value<GitCli::Outcome>(), GitCli::Outcome::TimedOut);
     }
 
+    void protectedHistoryOperations()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto put = [&](const QString &name, const QByteArray &contents) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const auto get = [&](const QString &name) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+        };
+        const auto revision = [&](const QString &ref = "HEAD") {
+            QByteArray id;
+            fixtureGit(root, {"rev-parse", ref}, &id);
+            return QString::fromLatin1(id);
+        };
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(root, {"config", "user.name", "GitLane Test"}));
+        QVERIFY(fixtureGit(root, {"config", "user.email", "fixture@example.invalid"}));
+        QVERIFY(fixtureGit(root, {"config", "commit.gpgsign", "false"}));
+        QVERIFY(fixtureGit(root, {"config", "core.autocrlf", "false"}));
+        QVERIFY(put("shared.txt", "base\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}));
+        const auto base = revision();
+        QVERIFY(fixtureGit(root, {"switch", "-c", "topic"}));
+        QVERIFY(QDir().mkpath(directory.filePath("new")));
+        QVERIFY(put("new/added.txt", "added\n"));
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Add nested file"}));
+        const auto addition = revision();
+        QVERIFY(put("shared.txt", "topic\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Topic change"}));
+        const auto topic = revision();
+        QVERIFY(fixtureGit(root, {"switch", "main"}));
+
+        const auto git = QStandardPaths::findExecutable("git");
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        view.initialize({root}, git);
+        QTRY_VERIFY(view.historyWritable());
+        auto *graph = static_cast<GraphListModel *>(view.graphModel());
+        QTRY_VERIFY(graph->indexForCommit(base) >= 0);
+        view.selectGraphRow(graph->indexForCommit(base));
+        view.markRangeBase();
+        QCOMPARE(view.rangeBase(), base);
+        view.runHistory("merge", topic, "topic", base, "main", view.activeRepository());
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(revision(), topic);
+        QCOMPARE(get("new/added.txt"), QByteArray("added\n"));
+        QTRY_VERIFY(view.historyWritable());
+        QTRY_VERIFY(graph->indexForCommit(topic) >= 0);
+        view.selectGraphRow(graph->indexForCommit(topic));
+        QCOMPARE(view.selectedCommit(), topic);
+        view.compareRange(true);
+        QTRY_COMPARE(view.commitDetails().value("comparisonBase").toString(), base);
+        QCOMPARE(view.commitDetails().value("fileCount").toInt(), 2);
+        QVERIFY(view.historyCanUndo());
+        view.undoHistory();
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().first().value<WriteResult>().state, WriteState::Succeeded);
+        QCOMPARE(revision(), base);
+        QVERIFY(!QFileInfo::exists(directory.filePath("new/added.txt")));
+
+        const auto changes = core::readCommitDetails(root.toStdString(), topic.toStdString(), base.toStdString());
+        QVERIFY(changes && changes->filesAvailable);
+        QCOMPARE(changes->fileCount, size_t(2));
+        const auto combined = core::readFileDiff(root.toStdString(), topic.toStdString(), "shared.txt", "shared.txt",
+                                                 core::Whitespace::Exact, base.toStdString());
+        QVERIFY(!combined.hunks.empty());
+
+        const auto gitDir = directory.filePath(".git");
+        const auto target = WriteTarget::fromPaths(root, gitDir, gitDir);
+        GitWriteQueue queue;
+        QSignalSpy finished(&queue, &GitWriteQueue::finished);
+        const auto enqueue = [&](HistoryAction action, const QString &commit, const QString &sourceRef = {}) {
+            WritePlan plan;
+            plan.summary = "History test";
+            const auto current = revision();
+            plan.expectedHead = ExpectedWriteHead{current, "main"};
+            plan.history = HistoryRequest{action, commit, sourceRef};
+            queue.submit(target, git, plan);
+        };
+        const auto last = [&] { return finished.last().first().value<WriteResult>(); };
+
+        enqueue(HistoryAction::CherryPick, addition);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(last().state, WriteState::Succeeded);
+        QCOMPARE(get("new/added.txt"), QByteArray("added\n"));
+        enqueue(HistoryAction::Revert, addition);
+        QTRY_COMPARE(finished.size(), 2);
+        QCOMPARE(last().state, WriteState::Succeeded);
+        QVERIFY(!QFileInfo::exists(directory.filePath("new/added.txt")));
+        queue.undo(target, last().recoveryId);
+        QTRY_COMPARE(finished.size(), 3);
+        QCOMPARE(last().state, WriteState::Succeeded);
+        QCOMPARE(get("new/added.txt"), QByteArray("added\n"));
+
+        QVERIFY(fixtureGit(root, {"reset", "--hard", base}));
+        QVERIFY(put("shared.txt", "main\n"));
+        QVERIFY(fixtureGit(root, {"commit", "-am", "Main change"}));
+        const auto main = revision();
+        QVERIFY(put("shared.txt", "staged\n"));
+        QVERIFY(fixtureGit(root, {"add", "shared.txt"}));
+        QVERIFY(put("shared.txt", "working\n"));
+        const auto indexBefore = get(".git/index");
+        enqueue(HistoryAction::Merge, topic, "refs/heads/topic");
+        QTRY_COMPARE(finished.size(), 4);
+        QCOMPARE(last().state, WriteState::HistoryPreflight);
+        QCOMPARE(revision(), main);
+        QCOMPARE(get(".git/index"), indexBefore);
+        QCOMPARE(get("shared.txt"), QByteArray("working\n"));
+
+        int count = 4;
+        for (const auto mode : {HistoryAction::ResetSoft, HistoryAction::ResetMixed, HistoryAction::ResetHard}) {
+            enqueue(mode, topic);
+            ++count;
+            QTRY_COMPARE(finished.size(), count);
+            QCOMPARE(last().state, WriteState::Succeeded);
+            QCOMPARE(revision(), topic);
+            if (mode == HistoryAction::ResetSoft)
+                QCOMPARE(get(".git/index"), indexBefore);
+            if (mode == HistoryAction::ResetHard)
+                QCOMPARE(get("shared.txt"), QByteArray("topic\n"));
+            else
+                QCOMPARE(get("shared.txt"), QByteArray("working\n"));
+            queue.undo(target, last().recoveryId);
+            ++count;
+            QTRY_COMPARE(finished.size(), count);
+            QCOMPARE(last().state, WriteState::Succeeded);
+            QCOMPARE(revision(), main);
+            QCOMPARE(get(".git/index"), indexBefore);
+            QCOMPARE(get("shared.txt"), QByteArray("working\n"));
+        }
+        QVERIFY(fixtureGit(root, {"reset", "--hard", main}));
+        enqueue(HistoryAction::Merge, addition, "refs/heads/topic");
+        ++count;
+        QTRY_COMPARE(finished.size(), count);
+        QCOMPARE(last().state, WriteState::HistoryPreflight);
+        QCOMPARE(revision(), main);
+
+        enqueue(HistoryAction::Merge, addition);
+        ++count;
+        QTRY_COMPARE(finished.size(), count);
+        QCOMPARE(last().state, WriteState::Succeeded);
+        QCOMPARE(revision("HEAD^1"), main);
+        QCOMPARE(revision("HEAD^2"), addition);
+        QCOMPARE(get("new/added.txt"), QByteArray("added\n"));
+        queue.undo(target, last().recoveryId);
+        ++count;
+        QTRY_COMPARE(finished.size(), count);
+        QCOMPARE(last().state, WriteState::Succeeded);
+        QCOMPARE(revision(), main);
+
+        for (const auto action : {HistoryAction::Merge, HistoryAction::CherryPick, HistoryAction::Revert}) {
+            enqueue(action, topic);
+            ++count;
+            QTRY_COMPARE(finished.size(), count);
+            QCOMPARE(last().state, WriteState::PartialFailure);
+            QVERIFY(get("shared.txt").contains("<<<<<<<"));
+            QByteArray conflicts;
+            QVERIFY(fixtureGit(root, {"ls-files", "-u"}, &conflicts));
+            QVERIFY(!conflicts.isEmpty());
+            const auto journal = last().recoveryId;
+            QVERIFY(!journal.isEmpty());
+            QCOMPARE(GitRecovery(target).inspect(journal).phase, QString("completed"));
+            queue.undo(target, journal);
+            ++count;
+            QTRY_COMPARE(finished.size(), count);
+            QCOMPARE(last().state, WriteState::Succeeded);
+            QCOMPARE(revision(), main);
+            QCOMPARE(get("shared.txt"), QByteArray("main\n"));
+            QVERIFY(!QFileInfo::exists(directory.filePath("new/added.txt")));
+            for (const auto *name : {"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "AUTO_MERGE"})
+                QVERIFY(!QFileInfo::exists(directory.filePath(QString(".git/") + name)));
+            QVERIFY(fixtureGit(root, {"status", "--porcelain"}, &conflicts));
+            QVERIFY(conflicts.isEmpty());
+        }
+    }
+
     void writeQueueSerializesCanonicalTargets()
     {
         using namespace gitlane;

@@ -19,7 +19,6 @@
 namespace gitlane {
 namespace {
 
-constexpr qint64 snapshotLimit = 16 * 1024 * 1024;
 
 QString journalDirectory(const WriteTarget &target)
 {
@@ -38,7 +37,15 @@ QStringList strings(const QJsonValue &value)
     return result;
 }
 
-QString pathInTree(const WriteTarget &target, const QString &path)
+const QStringList historyFiles{"AUTO_MERGE", "CHERRY_PICK_HEAD", "MERGE_HEAD", "MERGE_MODE",
+                               "MERGE_MSG", "ORIG_HEAD", "REVERT_HEAD"};
+
+QString historyPath(const WriteTarget &target, const QString &name)
+{
+    return QDir(target.gitDirectory).filePath(name);
+}
+
+QString pathInTree(const WriteTarget &target, const QString &path, bool allowMissingParents = false)
 {
     if (path.isEmpty() || QDir::isAbsolutePath(path) || path.contains('\\') || path.contains(':')
         || path.contains(QChar::Null))
@@ -52,7 +59,7 @@ QString pathInTree(const WriteTarget &target, const QString &path)
             return {};
         absolute = QDir(absolute).filePath(part);
         const QFileInfo info(absolute);
-        if (info.isSymLink() || (i + 1 < parts.size() && (!info.isDir()
+        if (info.isSymLink() || (i + 1 < parts.size() && ((!info.isDir() && (!allowMissingParents || info.exists()))
             || QFileInfo(QDir(absolute).filePath(".git")).exists())))
             return {};
     }
@@ -215,7 +222,7 @@ QString GitRecovery::lockPath() const
 }
 
 QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, const QStringList &refs,
-                                 bool branchConfig) const
+                                 bool branchConfig, bool historyState) const
 {
     core::detail::Libgit2Session lib;
     const auto repo = openRepository(target_);
@@ -223,7 +230,7 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
         return {};
     if (QFileInfo::exists(QDir(target_.gitDirectory).filePath("HEAD.lock")))
         return {};
-    qint64 budget = snapshotLimit;
+    qint64 budget = RecoverySnapshotLimit;
     QJsonObject files;
     const auto head = fileState(QDir(target_.gitDirectory).filePath("HEAD"), budget);
     if (!head.value("present").toBool())
@@ -248,8 +255,17 @@ QJsonObject GitRecovery::capture(unsigned scopes, const QStringList &paths, cons
             return {};
         files.insert("config", value);
     }
+    if (historyState) {
+        for (const auto &name : historyFiles) {
+            const auto path = historyPath(target_, name);
+            const auto value = fileState(path, budget);
+            if (value.isEmpty() || QFileInfo::exists(path + ".lock"))
+                return {};
+            files.insert(name, value);
+        }
+    }
     for (const auto &name : paths) {
-        const auto value = fileState(pathInTree(target_, name), budget);
+        const auto value = fileState(pathInTree(target_, name, historyState), budget);
         if (value.isEmpty())
             return {};
         files.insert("worktree:" + name, value);
@@ -276,7 +292,7 @@ QString GitRecovery::prepare(const QString &summary, unsigned scopes, const Reco
         || (bool(scopes & Refs) != !spec.refs.isEmpty())
         || QFileInfo::exists(QDir(target_.gitDirectory).filePath("HEAD.lock")))
         return {};
-    const auto before = capture(scopes, spec.paths, spec.refs, spec.branchConfig);
+    const auto before = capture(scopes, spec.paths, spec.refs, spec.branchConfig, spec.historyState);
     if (before.isEmpty())
         return {};
     const auto capturedRefs = before.value("refs").toObject();
@@ -318,14 +334,14 @@ QString GitRecovery::prepare(const QString &summary, unsigned scopes, const Reco
     }
     QJsonObject record{{"version", 1}, {"phase", "preparing"}, {"summary", summary},
         {"utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)}, {"gitDirectory", target_.gitDirectory},
-        {"scopes", int(scopes)}, {"branchConfig", spec.branchConfig}, {"paths", QJsonArray::fromStringList(spec.paths)},
+        {"scopes", int(scopes)}, {"branchConfig", spec.branchConfig}, {"historyState", spec.historyState}, {"paths", QJsonArray::fromStringList(spec.paths)},
         {"refs", QJsonArray::fromStringList(spec.refs)}, {"before", before}, {"backups", backups}};
     if (!save(id, record) || !updateRefs(repo.get(), {}, backups))
         return {};
     for (auto it = backups.begin(); it != backups.end(); ++it)
         if (refValue(repo.get(), it.key()) != it.value().toString())
             return {};
-    if (capture(scopes, spec.paths, spec.refs, spec.branchConfig) != before)
+    if (capture(scopes, spec.paths, spec.refs, spec.branchConfig, spec.historyState) != before)
         return {};
     record.insert("phase", "prepared");
     return save(id, record) ? id : QString{};
@@ -337,7 +353,7 @@ bool GitRecovery::seal(const QString &id) const
     if (record.value("phase") != "prepared")
         return false;
     const auto after = capture(record.value("scopes").toInt(), strings(record.value("paths")), strings(record.value("refs")),
-                               record.value("branchConfig").toBool());
+                               record.value("branchConfig").toBool(), record.value("historyState").toBool());
     if (after.isEmpty())
         return false;
     record.insert("after", after);
@@ -352,7 +368,7 @@ QJsonObject GitRecovery::load(const QString &id) const
     const auto directory = journalDirectory(target_);
     const auto path = QDir(directory).filePath(id + ".json");
     QFile file(path);
-    if (directory.isEmpty() || QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > 5 * snapshotLimit)
+    if (directory.isEmpty() || QFileInfo(path).isSymLink() || !file.open(QIODevice::ReadOnly) || file.size() > 5 * RecoverySnapshotLimit)
         return {};
     const auto record = QJsonDocument::fromJson(file.readAll()).object();
     if (record.value("version").toInt() != 1 || record.value("gitDirectory") != target_.gitDirectory)
@@ -397,7 +413,7 @@ RecoveryPreview GitRecovery::inspect(const QString &id) const
                            strings(record.value("paths")), strings(record.value("refs"))};
     if (result.phase == "prepared")
         result.observedState = fingerprint(capture(record.value("scopes").toInt(), result.paths, result.refs,
-                                                     record.value("branchConfig").toBool()));
+                                                     record.value("branchConfig").toBool(), record.value("historyState").toBool()));
     return result;
 }
 
@@ -411,10 +427,14 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     if (!scopes || (scopes & ~All))
         return false;
     const auto lockToken = QByteArray("GitLane recovery ") + id.toLatin1() + '\n';
+    const bool historyState = record.value("historyState").toBool();
     if (phase == "restoring") {
-        for (const auto *name : {"HEAD.lock", "index.lock", "config.lock"}) {
-            const auto path = QDir(QByteArray(name) == "config.lock" ? target_.commonDirectory : target_.gitDirectory)
-                .filePath(QString::fromLatin1(name));
+        QStringList lockFiles{"HEAD", "index", "config"};
+        if (historyState)
+            lockFiles += historyFiles;
+        for (const auto &name : lockFiles) {
+            const auto path = QDir(name == "config" ? target_.commonDirectory : target_.gitDirectory)
+                .filePath(name + ".lock");
             QFile lock(path);
             if (!QFileInfo(path).isSymLink() && lock.open(QIODevice::ReadOnly)
                 && lock.read(lockToken.size() + 1) == lockToken) {
@@ -428,7 +448,7 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
     const auto refs = strings(record.value("refs"));
     const auto before = record.value("before").toObject();
     auto expected = record.value("after").toObject();
-    const auto current = capture(scopes, paths, refs, record.value("branchConfig").toBool());
+    const auto current = capture(scopes, paths, refs, record.value("branchConfig").toBool(), record.value("historyState").toBool());
     if (current.isEmpty() || before.isEmpty())
         return false;
     if (phase == "prepared") {
@@ -490,7 +510,7 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
         if (it.value() == newFiles.value(it.key()))
             continue;
         const bool worktree = it.key().startsWith("worktree:");
-        const auto destination = worktree ? pathInTree(target_, it.key().mid(9))
+        const auto destination = worktree ? pathInTree(target_, it.key().mid(9), historyState)
                                           : QDir(it.key() == "config" ? target_.commonDirectory : target_.gitDirectory).filePath(it.key());
         QFile nativeLock(destination + ".lock");
         if (!worktree) {
@@ -501,11 +521,13 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
                 return false;
             }
         }
-        qint64 budget = snapshotLimit;
+        qint64 budget = RecoverySnapshotLimit;
         const bool unchanged = fileState(destination, budget) == newFiles.value(it.key()).toObject();
         if (unchanged)
             affected |= worktree ? Worktree : it.key() == "HEAD" ? Head : it.key() == "config" ? Refs : Index;
-        const bool saved = unchanged && restoreFile(destination, it.value().toObject());
+        const bool makeParent = worktree && historyState && it.value().toObject().value("present").toBool();
+        const bool saved = unchanged && (!makeParent || QDir().mkpath(QFileInfo(destination).absolutePath()))
+            && restoreFile(destination, it.value().toObject());
         if (!worktree) {
             nativeLock.close();
             nativeLock.remove();
@@ -518,7 +540,7 @@ bool GitRecovery::restore(const QString &id, const QByteArray &observedState, un
         if (!updateRefs(repo.get(), newRefs, oldRefs))
             return false;
     }
-    if (capture(scopes, paths, refs, record.value("branchConfig").toBool()) != before)
+    if (capture(scopes, paths, refs, record.value("branchConfig").toBool(), historyState) != before)
         return false;
     record.insert("phase", "undone");
     return save(id, record);

@@ -6,7 +6,7 @@ Planning last updated on 2026-12-05.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — None
-- Next step — Start [GL-018](docs/tasks.md#gl-018) on a fresh branch from updated main.
+- Next step — Start [GL-019](docs/tasks.md#gl-019) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -32,7 +32,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-015](docs/tasks.md#gl-015) | DONE |
 | [GL-016](docs/tasks.md#gl-016) | DONE |
 | [GL-017](docs/tasks.md#gl-017) | DONE |
-| [GL-018](docs/tasks.md#gl-018) | TODO |
+| [GL-018](docs/tasks.md#gl-018) | DONE |
 | [GL-019](docs/tasks.md#gl-019) | TODO |
 | [GL-020](docs/tasks.md#gl-020) | TODO |
 | [GL-021](docs/tasks.md#gl-021) | TODO |
@@ -51,6 +51,13 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-05 / Milad / GL-018 / codex/gl-018
+- Completed — Added protected merge, cherry-pick, revert, soft/mixed/hard reset, and range diff. The sidebar drag opens a confirmation preview for the checked-out branch. Undo restores the recorded HEAD, ref, index, working files, and operation markers where applicable. See the [history operations workflow](docs/history-operations.md).
+- Verified — Linux Release build, 27 Core checks, 22 Qt Quick checks, application and repository smoke tests, and an AppImage smoke at 23,210,488 download bytes and 61,370,106 extracted bytes. Real Git fixtures covered merge success and conflicts, cherry-pick, revert, each reset mode, stale and dirty rejection, and recovery. The focused history fixture also passed on Ubuntu 24.04 with Git 2.43.0.
+- Next step — Start GL-019. Use the existing Git operation state and protected history write scopes to build the conflict editor.
+
+## Previous GL-017 Handoff
 
 - Date / owner / task / branch — 2026-12-05 / Milad / GL-017 / codex/gl-017
 - Completed — Added v0.1.0 version metadata, Linux and Windows license collection, Windows NSIS and portable ZIP packaging and smoke scripts, and the [release checklist and measurements](docs/release-v0.1.md).

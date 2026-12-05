@@ -20,6 +20,9 @@ struct RepoSession
     QStringList hiddenRefs;
     bool showingHiddenRefs = false;
     bool writingRef = false;
+    bool writingHistory = false;
+    bool undoingHistory = false;
+    QString lastHistoryChange;
     bool undoingRef = false;
     QString lastRefChange;
     QString settingsKey;
@@ -51,6 +54,7 @@ struct RepoSession
     quint64 patchRevision = 0;
     std::shared_ptr<const PatchPreview> patch;
     QString selectedCommit;
+    QString rangeBase;
     bool detailsPending = false;
     std::shared_ptr<const core::CommitDetails> details;
     std::shared_ptr<std::atomic_uint> detailGeneration = std::make_shared<std::atomic_uint>(0);

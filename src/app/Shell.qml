@@ -10,6 +10,7 @@ Rectangle {
     property string operationName
     property var repositoryTabs: []
     property var sidebarRows: []
+    property var historyController
     property var remoteInfo: ({})
     property bool remotePanelOpen: false
     property var getRemoteLease
@@ -306,6 +307,12 @@ Rectangle {
                 repositoryId: shell.activeRepository
                 writable: shell.changesWritable
                 canUndo: shell.refCanUndo
+                historyWritable: shell.historyController ? shell.historyController.historyWritable : false
+                historyCanUndo: shell.historyController ? shell.historyController.historyCanUndo : false
+                historyHead: shell.historyController ? shell.historyController.historyHead : ({})
+                onHistoryRequested: if (shell.historyController)
+                    shell.historyController.runHistory(action, commit, source, expectedCommit, expectedBranch, tabId)
+                onHistoryUndoRequested: if (shell.historyController) shell.historyController.undoHistory()
                 feedback: shell.writeFeedback
                 failed: shell.writeError
                 onActionRequested: shell.refRequested(action, name, value, message)
@@ -374,6 +381,8 @@ Rectangle {
                 visible: !shell.showingChanges && !shell.designPreview && shell.viewState !== "ready"
                     && (shell.searchActive || historyPage.displayedRows > 0 || shell.graphPending || shell.graphFailed)
                 theme: theme
+                historyController: shell.historyController
+                displayWriteFeedback: !liveSidebar.visible
                 graphModel: shell.graphModel || null
                 searchModel: shell.searchModel || null
                 searchActive: shell.searchActive

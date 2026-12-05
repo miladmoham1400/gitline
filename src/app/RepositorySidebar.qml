@@ -6,6 +6,12 @@ Rectangle {
     property var theme
     property var rows: []
     property bool writable
+    property bool historyWritable
+    property bool historyCanUndo
+    property var historyHead: ({})
+    property var mergePreview: ({})
+    signal historyRequested(string action, string commit, string source, string expectedCommit, string expectedBranch, int tabId)
+    signal historyUndoRequested()
     property bool canUndo
     property int repositoryId
     property string feedback
@@ -17,7 +23,7 @@ Rectangle {
     signal actionRequested(string action, string name, string value, string message)
     signal hiddenRequested()
     signal undoRequested()
-    onRepositoryIdChanged: { mode = ""; target = ({}); confirmDelete = false }
+    onRepositoryIdChanged: { mode = ""; target = ({}); confirmDelete = false; mergePreview = ({}) }
     color: theme.surface
 
     Text {
@@ -64,6 +70,15 @@ Rectangle {
             refName.forceActiveFocus()
     }
 
+    function previewMerge(row) {
+        if (!historyWritable || !historyHead.branch || !row.local || row.head || !row.commit)
+            return
+        mergePreview = {name: row.name, commit: row.commit, head: historyHead.id,
+                        branch: historyHead.branch, tab: repositoryId}
+        mode = "merge"
+        cancelMerge.forceActiveFocus()
+    }
+
     Text {
         id: result
         anchors.bottom: parent.bottom
@@ -77,10 +92,12 @@ Rectangle {
         font.pixelSize: theme.small
     }
 
-    RowLayout {
+    Flow {
         id: options
         anchors.left: parent.left
         anchors.bottom: result.top
+        anchors.right: parent.right
+        spacing: 4
         anchors.leftMargin: theme.gutter
         ShellButton {
             theme: sidebar.theme
@@ -93,6 +110,14 @@ Rectangle {
             visible: sidebar.canUndo
             enabled: sidebar.writable
             onTriggered: sidebar.undoRequested()
+        }
+
+        ShellButton {
+            theme: sidebar.theme
+            label: qsTr("Undo history")
+            visible: sidebar.historyCanUndo
+            enabled: sidebar.writable
+            onTriggered: sidebar.historyUndoRequested()
         }
     }
 
@@ -109,6 +134,9 @@ Rectangle {
         visible: sidebar.mode === ""
 
         delegate: Rectangle {
+            id: refRow
+            readonly property var refData: modelData
+            objectName: modelData.local ? "historyBranch:" + modelData.name : ""
             width: ListView.view.width
             height: modelData.heading ? 34 : 29
             radius: 5
@@ -117,11 +145,61 @@ Rectangle {
             Accessible.name: modelData.label
             Accessible.onPressAction: if (activeFocusOnTab) sidebar.openEditor("edit", modelData)
             Keys.onReturnPressed: if (activeFocusOnTab) sidebar.openEditor("edit", modelData)
-            border.color: activeFocus ? theme.accent : "transparent"
+            border.color: activeFocus || mergeDrop.containsDrag ? theme.accent : "transparent"
+            Item {
+                id: dragPoint
+                width: 1
+                height: 1
+                Drag.active: refPointer.dragging
+                Drag.source: refRow
+                Drag.keys: ["gitlane-local-branch"]
+                Drag.supportedActions: Qt.MoveAction
+            }
+
+            DropArea {
+                id: mergeDrop
+                anchors.fill: parent
+                keys: ["gitlane-local-branch"]
+                enabled: !!modelData.head && !!modelData.local && sidebar.historyWritable
+                onDropped: {
+                    if (drop.source && drop.source.refData) {
+                        drop.acceptProposedAction()
+                        sidebar.previewMerge(drop.source.refData)
+                    }
+                }
+            }
+
             MouseArea {
+                id: refPointer
                 anchors.fill: parent
                 enabled: !!modelData.local || !!modelData.tag
-                onClicked: sidebar.openEditor("edit", modelData)
+                readonly property bool canDrag: !!modelData.local && !modelData.head && sidebar.historyWritable
+                property bool dragging: false
+                property bool suppressClick: false
+                property point origin
+                preventStealing: canDrag
+                onPressed: {
+                    origin = Qt.point(mouse.x, mouse.y)
+                    suppressClick = false
+                }
+                onPositionChanged: {
+                    if (!pressed || !canDrag)
+                        return
+                    if (!dragging && Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y)
+                        < Qt.styleHints.startDragDistance)
+                        return
+                    dragPoint.x = mouse.x
+                    dragPoint.y = mouse.y
+                    suppressClick = true
+                    dragging = true
+                }
+                onReleased: {
+                    if (dragging)
+                        dragPoint.Drag.drop()
+                    dragging = false
+                }
+                onCanceled: dragging = false
+                onClicked: if (!suppressClick && sidebar.mode === "") sidebar.openEditor("edit", modelData)
             }
             color: modelData.head ? theme.accentFill : "transparent"
 
@@ -135,7 +213,7 @@ Rectangle {
                 elide: Text.ElideRight
                 color: modelData.head ? theme.accent : modelData.heading ? theme.muted : theme.text
                 font.pixelSize: theme.small
-                font.bold: modelData.heading || modelData.head
+                font.bold: !!modelData.heading || !!modelData.head
             }
         }
     }
@@ -146,7 +224,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: theme.gutter
-        visible: sidebar.mode !== ""
+        visible: sidebar.mode !== "" && sidebar.mode !== "merge"
         spacing: 5
 
         Text {
@@ -232,6 +310,14 @@ Rectangle {
             }
         }
 
+        ShellButton {
+            theme: sidebar.theme
+            visible: sidebar.mode === "edit" && !!sidebar.target.local && !sidebar.target.head
+            enabled: sidebar.historyWritable && !!sidebar.historyHead.branch
+            label: qsTr("Preview merge")
+            onTriggered: sidebar.previewMerge(sidebar.target)
+        }
+
         RowLayout {
             visible: sidebar.mode === "edit" && !!sidebar.target.local
             ShellButton {
@@ -276,6 +362,56 @@ Rectangle {
         }
 
         Item { Layout.fillHeight: true }
+    }
+
+    ColumnLayout {
+        anchors.top: actions.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: theme.gutter
+        visible: sidebar.mode === "merge"
+        spacing: 8
+
+        Text {
+            objectName: "mergePreview"
+            Layout.fillWidth: true
+            color: theme.text
+            font.pixelSize: theme.body
+            font.bold: true
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            text: qsTr("Merge %1 into %2").arg(sidebar.mergePreview.name || "").arg(sidebar.mergePreview.branch || "")
+        }
+
+        Text {
+            Layout.fillWidth: true
+            color: theme.muted
+            font.pixelSize: theme.small
+            wrapMode: Text.Wrap
+            text: qsTr("Updates the checked-out branch. A clean tracked working tree is required.")
+        }
+
+        RowLayout {
+            ShellButton {
+                id: cancelMerge
+                theme: sidebar.theme
+                label: qsTr("Cancel")
+                onTriggered: { sidebar.forceActiveFocus(); sidebar.mode = "" }
+            }
+            ShellButton {
+                objectName: "confirmMerge"
+                theme: sidebar.theme
+                label: qsTr("Merge")
+                enabled: sidebar.historyWritable && sidebar.mergePreview.head === sidebar.historyHead.id
+                    && sidebar.mergePreview.branch === sidebar.historyHead.branch
+                onTriggered: {
+                    var preview = sidebar.mergePreview
+                    sidebar.forceActiveFocus()
+                    sidebar.mode = ""
+                    sidebar.historyRequested("merge", preview.commit, preview.name, preview.head, preview.branch, preview.tab)
+                }
+            }
+        }
     }
 
 }

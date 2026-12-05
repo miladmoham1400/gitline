@@ -95,7 +95,8 @@ std::string lineText(const git_diff_line &line)
 } // namespace
 
 FileDiff readFileDiff(const std::string &directory, const std::string &commitId,
-                      const std::string &oldPath, const std::string &newPath, Whitespace whitespace)
+                      const std::string &oldPath, const std::string &newPath, Whitespace whitespace,
+                      const std::string &baseId)
 {
     detail::Libgit2Session library;
     git_oid oid{};
@@ -115,8 +116,13 @@ FileDiff readFileDiff(const std::string &directory, const std::string &commitId,
     std::unique_ptr<git_commit, decltype(&git_commit_free)> parent(nullptr, git_commit_free);
     if (!oldPath.empty()) {
         git_commit *rawParent = nullptr;
-        if (git_commit_parent(&rawParent, commit.get(), 0) != 0)
+        if (baseId.empty()) {
+            if (git_commit_parent(&rawParent, commit.get(), 0) != 0)
+                return {};
+        } else if (baseId.size() != GIT_OID_SHA1_HEXSIZE || git_oid_fromstr(&oid, baseId.c_str()) != 0
+                   || git_commit_lookup(&rawParent, repository.get(), &oid) != 0) {
             return {};
+        }
         parent.reset(rawParent);
     }
 
