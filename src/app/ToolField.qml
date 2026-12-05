@@ -5,6 +5,8 @@ Rectangle {
     property var theme
     property string hint
     property alias text: input.text
+    property alias echoMode: input.echoMode
+    property alias maximumLength: input.maximumLength
     readonly property bool hasInputFocus: input.activeFocus
     signal accepted()
     function focusInput() { input.forceActiveFocus() }

@@ -15,7 +15,7 @@ Before the first commit, the Git log command will report that there is no histor
 
 ### Build and test GitLane
 
-Use Qt **5.14.2** with its bundled qmake and Qt Quick Test, a C++17 compiler, libgit2 **1.9.7**, Python **3.12** for setup, and Git. The app builds with qmake. CMake **3.31.6** builds only the pinned libgit2 SDK. Git CLI features require system Git 2.43 or newer.
+Use Qt **5.14.2** with its bundled qmake and Qt Quick Test, a C++17 compiler, libgit2 **1.9.7**, Python **3.12** for setup, and Git. The app builds with qmake. CMake **3.31.6** builds the pinned libgit2 and QtKeychain SDKs. Git CLI features require system Git 2.43 or newer.
 
 Install the setup tools into an activated Python virtual environment:
 
@@ -31,7 +31,7 @@ Choose the SDK and compiler for the host:
 
 On Ubuntu 24.04, install the same libraries as the Linux CI job:
 
-    sudo apt-get install build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0
+    sudo apt-get install build-essential libgl-dev libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libsecret-1-dev
 
 On Linux or macOS, run these commands from the repository root. Set `qt_arch` to `gcc_64` on Linux or `clang_64` on macOS:
 
@@ -39,6 +39,8 @@ On Linux or macOS, run these commands from the repository root. Set `qt_arch` to
     export PATH="$HOME/Qt/5.14.2/$qt_arch/bin:$PATH"
     export GITLANE_LIBGIT2_PREFIX="$PWD/build/deps/libgit2"
     python tools/build-libgit2.py "$GITLANE_LIBGIT2_PREFIX"
+    export GITLANE_QTKEYCHAIN_PREFIX="$PWD/build/deps/qtkeychain"
+    python tools/build-qtkeychain.py "$GITLANE_QTKEYCHAIN_PREFIX"
     mkdir -p build
     cd build
     qmake ../gitlane.pro CONFIG+=release CONFIG-=debug
@@ -55,6 +57,8 @@ On Windows, start in the repository root in an x64 Native Tools Command Prompt w
     set "PATH=C:\Qt\5.14.2\msvc2017_64\bin;%PATH%"
     set "GITLANE_LIBGIT2_PREFIX=%CD%\build\deps\libgit2"
     python tools\build-libgit2.py "%GITLANE_LIBGIT2_PREFIX%"
+    set "GITLANE_QTKEYCHAIN_PREFIX=%CD%\build\deps\qtkeychain"
+    python tools\build-qtkeychain.py "%GITLANE_QTKEYCHAIN_PREFIX%"
     set "PATH=%GITLANE_LIBGIT2_PREFIX%\bin;%PATH%"
     cd build
     qmake ..\gitlane.pro CONFIG+=release CONFIG-=debug
@@ -78,6 +82,7 @@ Use the [history benchmark instructions](docs/history-benchmark.md) to reproduce
 Use the [working tree refresh benchmark](docs/refresh-benchmark.md) for the GL-010 timing and race tests.
 Use the [write operation contract](docs/write-queue.md) and [recovery requirements](docs/recovery.md) when adding a Git mutation.
 Use the [staging workflow](docs/staging.md) to verify whole-file staging, templates, hooks, and commits.
+Use the [GitHub hosting guide](docs/github-hosting.md) for credential, network, and provider verification.
 Use the [patch review workflow](docs/patches.md) for whole-file and partial changes.
 Use the [history operations workflow](docs/history-operations.md) for protected merge, cherry-pick, revert, reset, and range comparisons.
 Use the [conflict editor workflow](docs/conflict-editor.md) for staging resolutions and continuing or aborting operations.

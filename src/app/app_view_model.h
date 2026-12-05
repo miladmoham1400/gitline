@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hosting_view_model.h"
+
 #include "diff_model.h"
 #include "history_models.h"
 #include "repo_session.h"
@@ -22,6 +24,7 @@ namespace core { struct GraphPage; }
 class AppViewModel final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject *hosting READ hosting CONSTANT)
     Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QVariantList unstagedFiles READ unstagedFiles NOTIFY workingStatusChanged)
     Q_PROPERTY(QString workingStatusState READ workingStatusState NOTIFY workingStatusChanged)
@@ -84,6 +87,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool gitUnavailable READ gitUnavailable NOTIFY startupChanged)
 
 public:
+    QObject *hosting() { return &hosting_; }
     explicit AppViewModel(QObject *parent = nullptr);
     ~AppViewModel() override;
 
@@ -246,6 +250,7 @@ signals:
     void detailsChanged();
 
 private:
+    HostingViewModel hosting_;
     void loadRepositoryTools(int id);
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;
