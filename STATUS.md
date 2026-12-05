@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — Unassigned
-- Working branch — None
-- Next step — Start [GL-024](docs/tasks.md#gl-024) on a fresh branch from updated main.
+- Active task — [GL-024](docs/tasks.md#gl-024)
+- Current owner — Milad
+- Working branch — codex/gl-024
+- Next step — Build and verify the Linux v0.5 candidate and record release evidence.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -38,7 +38,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-021](docs/tasks.md#gl-021) | DONE |
 | [GL-022](docs/tasks.md#gl-022) | DONE |
 | [GL-023](docs/tasks.md#gl-023) | DONE |
-| [GL-024](docs/tasks.md#gl-024) | TODO |
+| [GL-024](docs/tasks.md#gl-024) | IN_PROGRESS |
 | [GL-025](docs/tasks.md#gl-025) | TODO |
 | [GL-026](docs/tasks.md#gl-026) | TODO |
 | [GL-027](docs/tasks.md#gl-027) | TODO |
