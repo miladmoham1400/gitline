@@ -85,6 +85,7 @@ Use the [rebase workflow](docs/rebase.md) for standard and interactive rebase, c
 Use the [Recovery workflow and action coverage](docs/recovery.md) when recovering an interrupted operation or adding a destructive action.
 Use the [repository tools workflow](docs/repository-tools.md) for stash, worktrees, submodules, sparse checkout, and Git LFS.
 Use the [productivity workflow](docs/productivity.md) for the command palette, profiles, Git Flow, and file inspection.
+Use the [v0.5 Linux release notes](docs/release-v0.5.md) for the tested source revision, checksum, release gate, and package measurements.
 Use the [branch and tag workflow](docs/refs.md) to verify ref management and recovery.
 Use the [remote workflow](docs/remotes.md) to verify remote operations and force-push leases.
 Use the [v0.1 packaging workflow](docs/release-v0.1.md) to build and verify releases.
