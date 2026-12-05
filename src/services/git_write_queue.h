@@ -20,6 +20,7 @@ struct WriteTarget
     QString gitDirectory;
     QString commonDirectory;
     bool bare = false;
+    bool standalone = false;
 
     static WriteTarget fromPaths(const QString &directory, const QString &gitDirectory, const QString &commonDirectory,
                                  bool bare = false);
@@ -33,6 +34,7 @@ struct WriteStep
     QStringList arguments;
     unsigned scopes = 0;
     QByteArray input;
+    bool network = false;
 };
 
 struct RecoverySpec
@@ -57,6 +59,9 @@ struct WritePlan
     QString summary;
     std::optional<ExpectedWriteHead> expectedHead;
     std::optional<PatchGuard> patchGuard;
+    QString remoteName;
+    QString cloneDestination;
+    bool explicitLease = false;
 };
 
 struct WritePreview
@@ -78,7 +83,7 @@ struct WriteOperation
     WritePlan run() const;
 };
 
-enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead, StalePatch };
+enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead, StalePatch, StaleLease };
 
 struct WriteResult
 {

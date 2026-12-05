@@ -80,6 +80,7 @@ Use the [write operation contract](docs/write-queue.md) and [recovery requiremen
 Use the [staging workflow](docs/staging.md) to verify whole-file staging, templates, hooks, and commits.
 Use the [patch review workflow](docs/patches.md) for whole-file and partial changes.
 Use the [branch and tag workflow](docs/refs.md) to verify ref management and recovery.
+Use the [remote workflow](docs/remotes.md) to verify remote operations and force-push leases.
 
 ## Graphify (optional)
 

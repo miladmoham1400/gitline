@@ -63,9 +63,15 @@ bool GitCli::start(const GitCommand &command)
 
     auto environment = command.environment;
     environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-    environment.insert(QStringLiteral("GIT_ASKPASS"), QStringLiteral(""));
-    environment.insert(QStringLiteral("SSH_ASKPASS_REQUIRE"), QStringLiteral("never"));
-    environment.insert(QStringLiteral("GCM_INTERACTIVE"), QStringLiteral("Never"));
+    if (!command.network) {
+        environment.insert(QStringLiteral("GIT_ASKPASS"), QStringLiteral(""));
+        environment.insert(QStringLiteral("SSH_ASKPASS_REQUIRE"), QStringLiteral("never"));
+        environment.insert(QStringLiteral("GCM_INTERACTIVE"), QStringLiteral("Never"));
+    }
+    for (const auto &name : environment.keys())
+        if (name.startsWith(QStringLiteral("GIT_TRACE"), Qt::CaseInsensitive)
+            || name.compare(QStringLiteral("GIT_CURL_VERBOSE"), Qt::CaseInsensitive) == 0)
+            environment.remove(name);
 
     running_ = true;
     stopping_ = Outcome::Success;

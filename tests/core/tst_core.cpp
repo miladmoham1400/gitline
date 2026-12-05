@@ -5,6 +5,7 @@
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_cli.h"
+#include "git_remote.h"
 #include "working_status.h"
 
 #include <QCoreApplication>
@@ -895,6 +896,139 @@ private slots:
         QCOMPARE(restored, QByteArray("occupied"));
         QVERIFY(fixtureGit(dir, {"rev-parse", "refs/heads/occupied"}, &restored));
 
+    }
+
+    void synchronizesWithLocalRemoteAndRejectsStaleLease()
+    {
+        using namespace gitlane;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto seed = root.filePath("seed");
+        const auto remote = root.filePath("bare remote");
+        const auto clone = root.filePath("cloned copy");
+        QVERIFY(QDir().mkpath(seed));
+        QVERIFY(QDir().mkpath(remote));
+        QVERIFY(fixtureGit(seed, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(remote, {"init", "--bare", "-b", "main"}));
+        QVERIFY(fixtureGit(seed, {"remote", "add", "origin", remote}));
+        QVERIFY(fixtureGit(seed, {"commit", "--allow-empty", "-m", "A"}));
+        QVERIFY(fixtureGit(seed, {"push", "origin", "main"}));
+        QByteArray a, b, c, d, actual;
+        QVERIFY(fixtureGit(seed, {"rev-parse", "HEAD"}, &a));
+
+        AppViewModel view;
+        QSignalSpy writes(&view, &AppViewModel::writeFinished);
+        QSignalSpy progress(&view, &AppViewModel::writeProgressChanged);
+        view.initialize({}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.remoteInfo().value("git").toBool());
+        view.cloneRepository(remote, clone);
+        QTRY_COMPARE(writes.size(), 1);
+        QCOMPARE(writes.last().at(0).value<WriteResult>().state, WriteState::Succeeded);
+        QTRY_VERIFY(view.changesWritable());
+        QCOMPARE(view.remoteInfo().value("names").toStringList(), QStringList{"origin"});
+        QCOMPARE(view.remoteInfo().value("upstreamBranch").toString(), QString("main"));
+        QCOMPARE(view.remoteLease("origin", "main").toLatin1(), a);
+        QVERIFY(progress.size() >= 2);
+
+        view.cloneRepository(remote, clone);
+        QTRY_COMPARE(writes.size(), 2);
+        QCOMPARE(writes.last().at(0).value<WriteResult>().state, WriteState::Failed);
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, a);
+
+        auto expect = [&](int count, WriteState state) {
+            QTRY_COMPARE(writes.size(), count);
+            QCOMPARE(writes.last().at(0).value<WriteResult>().state, state);
+            QTRY_VERIFY(view.changesWritable());
+        };
+        QVERIFY(fixtureGit(seed, {"commit", "--allow-empty", "-m", "B"}));
+        QVERIFY(fixtureGit(seed, {"push", "origin", "main"}));
+        QVERIFY(fixtureGit(seed, {"rev-parse", "HEAD"}, &b));
+        view.runRemote("fetch", "origin", {});
+        expect(3, WriteState::Succeeded);
+        QTRY_COMPARE(view.remoteLease("origin", "main").toLatin1(), b);
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, a);
+
+        view.runRemote("pull", "origin", "main");
+        expect(4, WriteState::Succeeded);
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, b);
+
+        QVERIFY(fixtureGit(clone, {"commit", "--allow-empty", "-m", "C"}));
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &c));
+        QTRY_VERIFY(view.headSummary().contains(QString::fromLatin1(c)));
+        view.runRemote("push", "origin", "main");
+        expect(5, WriteState::Succeeded);
+        QVERIFY(fixtureGit(remote, {"rev-parse", "refs/heads/main"}, &actual));
+        QCOMPARE(actual, c);
+        QTRY_COMPARE(view.remoteLease("origin", "main").toLatin1(), c);
+
+        QVERIFY(fixtureGit(seed, {"pull", "--ff-only", "origin", "main"}));
+        QVERIFY(fixtureGit(seed, {"commit", "--allow-empty", "-m", "D"}));
+        QVERIFY(fixtureGit(seed, {"push", "origin", "main"}));
+        QVERIFY(fixtureGit(seed, {"rev-parse", "HEAD"}, &d));
+        QVERIFY(fixtureGit(clone, {"reset", "--hard", QString::fromLatin1(b)}));
+        QTRY_VERIFY(view.headSummary().contains(QString::fromLatin1(b)));
+
+        view.runRemote("force", "origin", "main", QString::fromLatin1(c));
+        expect(6, WriteState::StaleLease);
+        QVERIFY(view.remoteInfo().value("feedback").toString().contains("remote branch changed"));
+        QVERIFY(fixtureGit(remote, {"rev-parse", "refs/heads/main"}, &actual));
+        QCOMPARE(actual, d);
+        view.runRemote("fetch", "origin", {});
+        expect(7, WriteState::Succeeded);
+        QTRY_COMPARE(view.remoteLease("origin", "main").toLatin1(), d);
+        view.runRemote("force", "origin", "main", QString::fromLatin1(d));
+        expect(8, WriteState::Succeeded);
+        QVERIFY(fixtureGit(remote, {"rev-parse", "refs/heads/main"}, &actual));
+        QCOMPARE(actual, b);
+
+        QVERIFY(fixtureGit(seed, {"push", "origin", "main"}));
+        QVERIFY(fixtureGit(clone, {"commit", "--allow-empty", "-m", "Diverged local"}));
+        QByteArray diverged;
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &diverged));
+        QTRY_VERIFY(view.headSummary().contains(QString::fromLatin1(diverged)));
+        view.runRemote("pull", "origin", "main");
+        expect(9, WriteState::PartialFailure);
+        QVERIFY(fixtureGit(clone, {"rev-parse", "HEAD"}, &actual));
+        QCOMPARE(actual, diverged);
+        QCOMPARE(writes.last().at(0).value<WriteResult>().completedSteps, 1);
+
+    }
+
+    void remoteCredentialsAreDelegatedAndTraceIsSuppressed()
+    {
+        using namespace gitlane;
+        QVERIFY(!validCloneSource("https://user:fixture-secret@example.invalid/repo"));
+        QVERIFY(!validCloneSource("https://fixture-secret@example.invalid/repo"));
+        QVERIFY(!validCloneSource("https://example.invalid/repo?secret=fixture-secret"));
+        QVERIFY(!validCloneSource("ext::fixture"));
+        QVERIFY(validCloneSource("git@example.invalid:project/repo.git"));
+        QVERIFY(validCloneSource("ssh://git@example.invalid/project/repo.git"));
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto trace = root.filePath("trace.log");
+        GitCli cli;
+        QSignalSpy finished(&cli, &GitCli::finished);
+        QByteArray output;
+        connect(&cli, &GitCli::standardOutput, &cli, [&](const QByteArray &bytes) { output += bytes; });
+        GitCommand command;
+        command.executable = QStandardPaths::findExecutable("git");
+        command.workingDirectory = root.path();
+        command.arguments = QStringList{"-c", "credential.helper=", "-c",
+            "credential.helper=!f() { echo username=fixture; echo password=fixture-only-secret; }; f",
+            "credential", "fill"};
+        command.network = true;
+        command.input = "protocol=https\nhost=example.invalid\n\n";
+        command.environment.insert("GIT_TRACE", trace);
+        command.environment.insert("GIT_TRACE2_EVENT", trace);
+        QVERIFY(cli.start(command));
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(finished[0][0].value<GitCli::Outcome>(), GitCli::Outcome::Success);
+        QVERIFY(output.contains("password=fixture-only-secret"));
+        QVERIFY(!QFile::exists(trace));
     }
 
     void detectsGitVersionAndOptionalLfs()

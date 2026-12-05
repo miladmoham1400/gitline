@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-05.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — None
-- Working branch — main
-- Next step — Create the GL-016 branch from updated main when taking the next turn.
+- Active task — [GL-016](docs/tasks.md#gl-016)
+- Current owner — Milad
+- Working branch — codex/gl-016
+- Next step — Implement and verify remote operations and explicit force-push leases.
 - Recorded blocker — GitHub Actions runners are blocked by the account billing or spending limit. Restore Actions access and rerun GL-015 for Windows and macOS verification.
 
 ## Task Status
@@ -30,7 +30,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-013](docs/tasks.md#gl-013) | DONE |
 | [GL-014](docs/tasks.md#gl-014) | DONE |
 | [GL-015](docs/tasks.md#gl-015) | DONE |
-| [GL-016](docs/tasks.md#gl-016) | TODO |
+| [GL-016](docs/tasks.md#gl-016) | IN_PROGRESS |
 | [GL-017](docs/tasks.md#gl-017) | TODO |
 | [GL-018](docs/tasks.md#gl-018) | TODO |
 | [GL-019](docs/tasks.md#gl-019) | TODO |

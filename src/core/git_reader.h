@@ -13,6 +13,8 @@ struct RepositoryHead
     HeadState state = HeadState::Unavailable;
     std::string name;
     std::string id;
+    std::string upstreamRemote;
+    std::string upstreamBranch;
 };
 
 enum class RefKind { Local, Remote, Tag, Stash };
@@ -37,6 +39,7 @@ struct RepositorySnapshot
     bool bare = false;
     RepositoryHead head;
     std::vector<RepositoryRef> refs;
+    std::vector<std::string> remotes;
     RepositoryOperation operation = RepositoryOperation::None;
     // Unavailable until the status and graph producers fill these cache entries.
     std::shared_ptr<const WorkingTreeStatus> status;
@@ -49,6 +52,7 @@ std::shared_ptr<const RepositorySnapshot> readRepository(
     const std::string &utf8Path, const RepositorySnapshot *previous = nullptr,
     bool refreshHead = true, bool refreshRefs = true);
 
+bool hasRemote(const std::string &directory, const std::string &name);
 bool validLocalRefName(const std::string &name, bool tag);
 std::string readCommitTemplatePath(const std::string &directory);
 std::string readCommitMessage(const std::string &directory, const std::string &id);

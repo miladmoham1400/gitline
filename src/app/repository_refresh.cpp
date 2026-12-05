@@ -63,7 +63,7 @@ private:
     {
         return {git_ + "/HEAD", git_ + "/index", git_ + "/MERGE_HEAD", git_ + "/CHERRY_PICK_HEAD",
                 git_ + "/rebase-merge", git_ + "/rebase-apply", common_ + "/packed-refs",
-                common_ + "/refs", common_ + "/refs/stash", common_ + "/logs/refs/stash"};
+                common_ + "/config", git_ + "/config.worktree", common_ + "/refs", common_ + "/refs/stash", common_ + "/logs/refs/stash"};
     }
 
     void collectTree(const QString &root, QSet<QString> &wanted)
@@ -182,6 +182,8 @@ private:
     {
         if (item == git_ + "/index")
             return Index;
+        if (item == common_ + "/config" || item == git_ + "/config.worktree")
+            return Head | Refs;
         if (below(item, common_ + "/refs") || item == common_ + "/packed-refs"
             || item == common_ + "/logs/refs/stash")
             return Head | Refs;

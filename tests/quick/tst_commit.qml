@@ -45,6 +45,20 @@ GitLane.Workspace {
             }, 10000)
         }
 
+        function test_remotePanelOffersKeyboardCloneFields() {
+            click("showRemoteButton")
+            click("remoteCloneTab")
+            var source = findChild(app, "cloneSource")
+            var destination = findChild(app, "cloneDestination")
+            verify(source.visible && destination.visible)
+            source.forceActiveFocus()
+            verify(source.activeFocus)
+            var cloneButton = findChild(app, "cloneRepositoryButton")
+            verify(!cloneButton.enabled)
+            app.forceActiveFocus()
+            app.remotePanelOpen = false
+        }
+
         function test_stageToCommitAndAmend() {
             click("showWorkingChanges")
             var message = findChild(app, "commitMessageInput")

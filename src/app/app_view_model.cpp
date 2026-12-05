@@ -5,6 +5,7 @@
 #include "git_backend_version.h"
 #include "git_capabilities.h"
 #include "git_settings.h"
+#include "git_remote.h"
 #include "private_log.h"
 #include "repo_settings.h"
 #include "working_status.h"
@@ -154,7 +155,16 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
     connect(&writes_, &GitWriteQueue::recoveryInspected, this, &AppViewModel::recoveryInspected);
     connect(&writes_, &GitWriteQueue::recoveryListed, this, &AppViewModel::recoveryListed);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::writeFinished);
+    connect(this, &AppViewModel::startupChanged, this, &AppViewModel::remoteChanged);
+    connect(this, &AppViewModel::workingStatusChanged, this, &AppViewModel::remoteChanged);
+    connect(&writes_, &GitWriteQueue::progressChanged, this, [this](quint64 id, int percent) {
+        if (id == remoteJob_) {
+            remoteProgress_ = percent;
+            emit remoteChanged();
+        }
+    });
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::applyChangesWriteResult);
+    connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::applyRemoteResult);
     connect(&writes_, &GitWriteQueue::repositoryChanged, this, [this](const WriteTarget &target, unsigned scopes) {
         for (const auto &session : sessions_)
             if (const auto affected = target.affectedScopes(session.writeTarget, scopes))
@@ -646,6 +656,110 @@ void AppViewModel::undoDiscard()
     emit workingStatusChanged();
 }
 
+QVariantMap AppViewModel::remoteInfo() const
+{
+    const auto *session = activeSession();
+    QStringList names;
+    QString branch, localHead, upstreamRemote, upstreamBranch;
+    if (session && session->snapshot) {
+        for (const auto &remote : session->snapshot->remotes)
+            names << QString::fromStdString(remote);
+        const auto &head = session->snapshot->head;
+        if (head.state == core::HeadState::Branch)
+            branch = QString::fromStdString(head.name);
+        localHead = QString::fromStdString(head.id);
+        upstreamRemote = QString::fromStdString(head.upstreamRemote);
+        upstreamBranch = QString::fromStdString(head.upstreamBranch);
+        if (!upstreamRemote.isEmpty() && names.removeAll(upstreamRemote))
+            names.prepend(upstreamRemote);
+    }
+    return {{"names", names}, {"branch", branch}, {"head", localHead},
+            {"upstreamRemote", upstreamRemote}, {"upstreamBranch", upstreamBranch}, {"git", gitAvailable_}, {"writable", changesWritable()},
+            {"busy", remoteJob_ != 0}, {"progress", remoteProgress_}, {"feedback", remoteFeedback_},
+            {"error", remoteError_}};
+}
+
+QString AppViewModel::remoteLease(const QString &remote, const QString &branch) const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot)
+        return {};
+    const auto name = (remote + '/' + branch).toUtf8().toStdString();
+    for (const auto &ref : session->snapshot->refs)
+        if (ref.kind == core::RefKind::Remote && ref.name == name)
+            return QString::fromStdString(ref.id);
+    return {};
+}
+
+void AppViewModel::cloneRepository(const QString &source, const QString &destination)
+{
+    if (!gitAvailable_ || remoteJob_)
+        return;
+    const auto path = QDir::cleanPath(QDir(destination.trimmed()).absolutePath());
+    const auto plan = clonePlan(source.trimmed(), path);
+    if (destination.trimmed().isEmpty() || destination.contains(QChar::Null) || plan.steps.isEmpty()) {
+        remoteError_ = true;
+        remoteFeedback_ = tr("Enter a repository URL without credentials and a new destination folder.");
+        emit remoteChanged();
+        return;
+    }
+    const auto parent = QFileInfo(path).absolutePath();
+    remoteCloneDestination_ = path;
+    remoteProgress_ = -1;
+    remoteError_ = false;
+    remoteFeedback_ = tr("Cloning repository…");
+    remoteJob_ = writes_.submit({parent, {}, "clone:" + path, false, true}, writeGitExecutable_, plan);
+    emit remoteChanged();
+}
+
+void AppViewModel::runRemote(const QString &action, const QString &remote, const QString &branch, const QString &lease)
+{
+    if (!changesWritable() || remoteJob_)
+        return;
+    auto session = findSession(sessions_, activeId_);
+    const auto &names = session->snapshot->remotes;
+    if (std::find(names.begin(), names.end(), remote.toUtf8().toStdString()) == names.end())
+        return;
+    const auto kind = action == "fetch" ? RemoteAction::Fetch : action == "pull" ? RemoteAction::Pull
+        : action == "push" ? RemoteAction::Push : RemoteAction::ForcePush;
+    if (kind == RemoteAction::ForcePush && (action != "force" || lease.isEmpty() || lease != remoteLease(remote, branch))) {
+        remoteError_ = true;
+        remoteFeedback_ = tr("Fetch and review the current remote commit before pushing with a lease.");
+        emit remoteChanged();
+        return;
+    }
+    const auto plan = remotePlan(kind, remote, branch, expectedHead(*session->snapshot), lease);
+    if (plan.steps.isEmpty()) {
+        remoteError_ = true;
+        remoteFeedback_ = tr("Choose a valid remote branch and check out a local branch.");
+        emit remoteChanged();
+        return;
+    }
+    remoteError_ = false;
+    remoteProgress_ = -1;
+    remoteFeedback_ = plan.summary + tr("…");
+    submitChangesPlan(plan, false);
+    remoteJob_ = session->changesWrite;
+    emit remoteChanged();
+}
+
+void AppViewModel::applyRemoteResult(const WriteResult &result)
+{
+    if (result.id != remoteJob_)
+        return;
+    remoteJob_ = 0;
+    const bool success = result.state == WriteState::Succeeded;
+    remoteError_ = !success;
+    remoteProgress_ = success ? 100 : -1;
+    remoteFeedback_ = success ? tr("Remote operation completed.")
+        : result.state == WriteState::StaleLease ? tr("The remote branch changed. Fetch and review a new lease.")
+        : tr("Git could not finish the remote operation. Check credentials, branch state, or whether the remote changed.");
+    const auto clone = std::exchange(remoteCloneDestination_, {});
+    if (success && !clone.isEmpty())
+        openRepository(clone);
+    emit remoteChanged();
+}
+
 void AppViewModel::toggleHiddenRefs()
 {
     auto session = findSession(sessions_, activeId_);
@@ -803,8 +917,9 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     if (session == sessions_.end())
         return;
     const bool success = result.state == WriteState::Succeeded;
+    const bool isRemote = result.id == remoteJob_;
     session->changesWrite = 0;
-    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree | (session->writingRef ? Refs : 0u));
+    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u));
     if (session->writingRef && !session->undoingRef && !result.recoveryId.isEmpty()
         && (result.affectedScopes & Refs))
         session->lastRefChange = result.recoveryId;
@@ -838,6 +953,9 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->writeFeedback = tr("Undo stopped because the repository changed after the operation.");
     } else if (result.state == WriteState::StaleHead) {
         session->writeFeedback = tr("HEAD changed. Review the current branch and try again.");
+    } else if (isRemote) {
+        session->writeFeedback.clear();
+        session->writeError = false;
     } else if (session->writingRef) {
         session->writeFeedback = tr("Git refused the ref operation. Check branch state, local edits, and linked worktrees.");
     } else if (session->writingPatch) {
@@ -869,12 +987,13 @@ void AppViewModel::applyRefresh(int id, const RefreshResult &result)
                            metadata.refs.begin(), metadata.refs.end(), sameRef);
         snapshot->head = metadata.head;
         snapshot->refs = metadata.refs;
+        snapshot->remotes = metadata.remotes;
         snapshot->operation = metadata.operation;
     }
     if (result.status)
         snapshot->status = result.status;
     session->statusFailed = result.failed;
-    if (result.status || result.failed || (session->writingRef && result.metadata))
+    if (result.status || result.failed || result.metadata)
         session->awaitingWriteRefresh = false;
     if (historyChanged && session->amendCommit && !session->changesWrite
         && snapshot->head.id != session->snapshot->head.id) {

@@ -6,6 +6,8 @@ Rectangle {
     property var theme
     property var tabs: []
     property int activeId: 0
+    property bool remoteOpen: false
+    signal remoteRequested()
 
     signal openRequested(string path)
     signal activateRequested(int tabId)
@@ -66,6 +68,14 @@ Rectangle {
                     color: theme.muted
                     font.pixelSize: theme.small
                 }
+            }
+
+            ShellButton {
+                theme: bar.theme
+                label: qsTr("Remote")
+                objectName: "showRemoteButton"
+                selected: bar.remoteOpen
+                onTriggered: bar.remoteRequested()
             }
 
             ShellButton {

@@ -35,6 +35,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QVariantMap patchDetails READ patchDetails NOTIFY patchChanged)
     Q_PROPERTY(bool discardCanUndo READ discardCanUndo NOTIFY workingStatusChanged)
     Q_PROPERTY(bool refCanUndo READ refCanUndo NOTIFY workingStatusChanged)
+    Q_PROPERTY(QVariantMap remoteInfo READ remoteInfo NOTIFY remoteChanged)
     Q_PROPERTY(QString backendVersion READ backendVersion CONSTANT)
     Q_PROPERTY(QString repositoryState READ repositoryState NOTIFY startupChanged)
     Q_PROPERTY(QString headSummary READ headSummary NOTIFY startupChanged)
@@ -108,6 +109,12 @@ public:
     Q_INVOKABLE void undoRefChange();
     bool refCanUndo() const;
 
+    Q_INVOKABLE void cloneRepository(const QString &source, const QString &destination);
+    Q_INVOKABLE void runRemote(const QString &action, const QString &remote, const QString &branch,
+                               const QString &lease = {});
+    Q_INVOKABLE QString remoteLease(const QString &remote, const QString &branch) const;
+    QVariantMap remoteInfo() const;
+
     QVariantList stagedFiles() const;
     QVariantList unstagedFiles() const;
     QString workingStatusState() const;
@@ -156,6 +163,7 @@ signals:
     void recoveryListed(const gitlane::WriteTarget &target, const QStringList &ids);
     void writeFinished(const gitlane::WriteResult &result);
     void workingStatusChanged();
+    void remoteChanged();
     void patchChanged();
     void commitDraftChanged();
     void refreshMeasured(int id, unsigned scopes, qint64 debounceMs, qint64 executionMs);
@@ -180,6 +188,7 @@ private:
     void submitChangesPlan(WritePlan plan, bool commit, bool discard = false);
     void changePath(const QString &path, bool stage);
     void applyChangesWriteResult(const WriteResult &result);
+    void applyRemoteResult(const WriteResult &result);
 
     QThread workerThread_;
     RepositoryWorker *worker_;
@@ -198,6 +207,11 @@ private:
     int nextId_ = 1;
     QString graphGitExecutable_;
     QString writeGitExecutable_;
+    quint64 remoteJob_ = 0;
+    int remoteProgress_ = -1;
+    QString remoteFeedback_;
+    QString remoteCloneDestination_;
+    bool remoteError_ = false;
     bool gitProbeDone_ = false;
     bool gitAvailable_ = false;
 };
