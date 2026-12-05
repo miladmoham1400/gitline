@@ -41,6 +41,7 @@ struct FileDiff
 
 // An empty path represents a missing side of an addition or deletion.
 FileDiff readFileDiff(const std::string &directory, const std::string &commitId,
-                      const std::string &oldPath, const std::string &newPath, Whitespace whitespace);
+                      const std::string &oldPath, const std::string &newPath, Whitespace whitespace,
+                      const std::string &baseId = {});
 
 } // namespace gitlane::core

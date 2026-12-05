@@ -1,6 +1,7 @@
 import QtQuick 2.14
 
 Shell {
+    historyController: appViewModel
     backendVersion: appViewModel.backendVersion
     viewState: designPreview ? "ready" : appViewModel.repositoryState
     headSummary: appViewModel.headSummary

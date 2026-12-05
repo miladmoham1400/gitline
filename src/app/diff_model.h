@@ -25,7 +25,7 @@ class DiffModel final : public QAbstractListModel
 public:
     explicit DiffModel(QObject *worker);
     void open(const std::string &directory, const std::string &commit, const std::string &oldPath,
-              const std::string &newPath);
+              const std::string &newPath, const std::string &base = {});
     Q_INVOKABLE void clear();
     QString path() const;
     QString previousPath() const;
@@ -51,6 +51,7 @@ private:
     std::shared_ptr<std::atomic_uint> generation_ = std::make_shared<std::atomic_uint>(0);
     std::string directory_;
     std::string commit_;
+    std::string base_;
     std::string oldPath_;
     std::string newPath_;
     QString state_;

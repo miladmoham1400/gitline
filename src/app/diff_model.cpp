@@ -253,10 +253,11 @@ QString DiffModel::previousPath() const
 }
 
 void DiffModel::open(const std::string &directory, const std::string &commit, const std::string &oldPath,
-                     const std::string &newPath)
+                     const std::string &newPath, const std::string &base)
 {
     directory_ = directory;
     commit_ = commit;
+    base_ = base;
     oldPath_ = oldPath;
     newPath_ = newPath;
     reload();
@@ -268,6 +269,7 @@ void DiffModel::clear()
         return;
     ++*generation_;
     commit_.clear();
+    base_.clear();
     oldPath_.clear();
     newPath_.clear();
     state_.clear();
@@ -305,10 +307,10 @@ void DiffModel::reload()
     rows_.clear();
     endResetModel();
     QMetaObject::invokeMethod(worker_, [this, generation, request, directory = directory_, commit = commit_,
-                                       before = oldPath_, after = newPath_, whitespace = whitespace_] {
+                                       before = oldPath_, after = newPath_, base = base_, whitespace = whitespace_] {
         if (generation->load() != request || QThread::currentThread()->isInterruptionRequested())
             return;
-        auto view = present(core::readFileDiff(directory, commit, before, after, core::Whitespace(whitespace)),
+        auto view = present(core::readFileDiff(directory, commit, before, after, core::Whitespace(whitespace), base),
                             utf8(after.empty() ? before : after));
         QMetaObject::invokeMethod(this, [this, generation, request, view = std::move(view)] {
             if (generation->load() != request)

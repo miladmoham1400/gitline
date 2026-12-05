@@ -4,6 +4,8 @@ import GitLane 1.0
 
 Item {
     id: history
+    property var historyController
+    property bool displayWriteFeedback: false
     property var theme
     property var graphModel
     property var searchModel
@@ -68,6 +70,16 @@ Item {
                     font.family: theme.mono
                     visible: text.length > 0
                 }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: history.displayWriteFeedback && text.length > 0
+                text: history.historyController ? history.historyController.writeFeedback : ""
+                color: history.historyController && history.historyController.writeError ? theme.danger : theme.muted
+                font.pixelSize: theme.small
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
 
             RowLayout {
@@ -323,6 +335,7 @@ Item {
             Layout.preferredHeight: history.wide ? -1 : Math.min(244, history.height * 0.52)
             theme: history.theme
             selectedCommit: history.selectedCommit
+            historyController: history.historyController
             details: history.details
             pending: history.detailsPending
             changedFiles: history.changedFiles

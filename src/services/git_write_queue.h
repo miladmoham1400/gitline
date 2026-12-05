@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_recovery.h"
+#include "git_history.h"
 #include "git_patch.h"
 #include "git_cli.h"
 
@@ -43,6 +44,7 @@ struct RecoverySpec
     QStringList refs;
     bool branchConfig = false;
     QMap<QString, QString> expectedRefs;
+    bool historyState = false;
 };
 
 struct ExpectedWriteHead
@@ -62,6 +64,7 @@ struct WritePlan
     QString remoteName;
     QString cloneDestination;
     bool explicitLease = false;
+    std::optional<HistoryRequest> history = std::nullopt;
 };
 
 struct WritePreview
@@ -83,7 +86,7 @@ struct WriteOperation
     WritePlan run() const;
 };
 
-enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead, StalePatch, StaleLease };
+enum class WriteState { Queued, Running, Cancelling, Succeeded, Failed, PartialFailure, Cancelled, RecoveryRequired, RecoveryConflict, StaleHead, StalePatch, StaleLease, HistoryPreflight };
 
 struct WriteResult
 {

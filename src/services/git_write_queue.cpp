@@ -97,7 +97,8 @@ public:
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
         if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
-            || executable.isEmpty() || plan.steps.isEmpty()
+            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history)
+            || (plan.history && !plan.requiresRecovery)
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
             })) {
@@ -248,6 +249,10 @@ private:
                                     0, -1, lane.affected, job.journal});
                 continue;
             }
+            if (job.plan.history && !prepareHistoryWrite(job.target, job.executable, lane.current.plan)) {
+                deliver(job.target, {job.id, WriteState::HistoryPreflight});
+                continue;
+            }
             unsigned scopes = 0;
             for (const auto &step : job.plan.steps)
                 scopes |= step.scopes;
@@ -263,6 +268,16 @@ private:
             if (!matchesPatch(job.target, job.executable, job.plan.patchGuard)) {
                 deliver(job.target, {job.id, WriteState::StalePatch, 0, -1, 0, job.journal});
                 continue;
+            }
+            if (job.plan.history) {
+                auto verified = job.plan;
+                if (!prepareHistoryWrite(job.target, job.executable, verified)
+                    || verified.recovery.paths != job.plan.recovery.paths
+                    || verified.recovery.refs != job.plan.recovery.refs
+                    || !matchesHead(job.target, job.plan.expectedHead)) {
+                    deliver(job.target, {job.id, WriteState::HistoryPreflight, 0, -1, 0, job.journal});
+                    continue;
+                }
             }
             lane.recoveryLock = std::move(lock);
             break;

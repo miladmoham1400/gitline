@@ -63,6 +63,10 @@ class AppViewModel final : public QObject
     Q_PROPERTY(bool graphCanGoOlder READ graphCanGoOlder NOTIFY graphChanged)
     Q_PROPERTY(bool graphPending READ graphPending NOTIFY graphChanged)
     Q_PROPERTY(bool graphFailed READ graphFailed NOTIFY graphChanged)
+    Q_PROPERTY(QVariantMap historyHead READ historyHead NOTIFY startupChanged)
+    Q_PROPERTY(bool historyWritable READ historyWritable NOTIFY workingStatusChanged)
+    Q_PROPERTY(bool historyCanUndo READ historyCanUndo NOTIFY workingStatusChanged)
+    Q_PROPERTY(QString rangeBase READ rangeBase NOTIFY detailsChanged)
     Q_PROPERTY(bool gitUnavailable READ gitUnavailable NOTIFY startupChanged)
 
 public:
@@ -81,6 +85,15 @@ public:
     Q_INVOKABLE void clearSearch();
     Q_INVOKABLE void toggleChangedFolder(int row);
     Q_INVOKABLE void openChangedFile(int row);
+    Q_INVOKABLE void runHistory(const QString &action, const QString &commit, const QString &source,
+                                const QString &expectedCommit, const QString &expectedBranch, int repositoryId);
+    Q_INVOKABLE void undoHistory();
+    Q_INVOKABLE void markRangeBase();
+    Q_INVOKABLE void compareRange(bool enabled);
+    QString rangeBase() const;
+    QVariantMap historyHead() const;
+    bool historyWritable() const;
+    bool historyCanUndo() const;
 
     Q_INVOKABLE void prepareCommitDraft();
     Q_INVOKABLE void setCommitDraft(const QString &message);
@@ -180,6 +193,7 @@ private:
     const core::GraphPage *activeGraphPage() const;
     void refreshGraphModel();
     void refreshCommitDetails();
+    void requestCommitDetails(const QString &base = {});
     void prefetchActiveGraph();
     void requestGraphPage(int id);
     void scanSearch(unsigned int generation);

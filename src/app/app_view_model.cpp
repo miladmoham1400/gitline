@@ -894,10 +894,91 @@ void AppViewModel::changeRef(const QString &action, const QString &name, const Q
     session->writingRef = true;
 }
 
+QVariantMap AppViewModel::historyHead() const
+{
+    const auto *session = activeSession();
+    if (!session || !session->snapshot)
+        return {};
+    const auto head = expectedHead(*session->snapshot);
+    return {{"id", head.id}, {"branch", head.branch}};
+}
+
+bool AppViewModel::historyWritable() const
+{
+    return changesWritable() && amendAvailable();
+}
+
+bool AppViewModel::historyCanUndo() const
+{
+    const auto *session = activeSession();
+    return session && !session->lastHistoryChange.isEmpty();
+}
+
+void AppViewModel::undoHistory()
+{
+    if (!changesWritable() || !historyCanUndo())
+        return;
+    auto session = findSession(sessions_, activeId_);
+    session->writingCommit = session->writingRef = session->undoingRef = false;
+    session->writingDiscard = session->undoingDiscard = session->writingPatch = false;
+    session->writingHistory = session->undoingHistory = true;
+    session->writeFeedback = tr("Undoing history operation…");
+    session->writeError = false;
+    session->changesWrite = undoWrite(session->id, session->lastHistoryChange);
+    emit workingStatusChanged();
+}
+
+void AppViewModel::runHistory(const QString &action, const QString &commit, const QString &source,
+                              const QString &expectedCommit, const QString &expectedBranch, int repositoryId)
+{
+    if (repositoryId != activeId_ || !historyWritable())
+        return;
+    auto session = findSession(sessions_, activeId_);
+    const auto &snapshot = *session->snapshot;
+    const auto head = expectedHead(snapshot);
+    if (head.id != expectedCommit || head.branch != expectedBranch) {
+        session->writeFeedback = tr("HEAD changed. Open a new history preview.");
+        session->writeError = true;
+        emit workingStatusChanged();
+        return;
+    }
+
+    WritePlan plan;
+    plan.expectedHead = head;
+    HistoryRequest request{HistoryAction::Merge, commit, {}};
+    if (action == "merge") {
+        if (snapshot.head.state != core::HeadState::Branch || head.branch == source
+            || !core::validLocalRefName(source.toStdString(), false))
+            return;
+        request.sourceRef = "refs/heads/" + source;
+        plan.summary = tr("Merge %1 into %2").arg(source, head.branch);
+    } else {
+        static const QMap<QString, HistoryAction> actions{
+            {"pick", HistoryAction::CherryPick}, {"revert", HistoryAction::Revert},
+            {"soft", HistoryAction::ResetSoft}, {"mixed", HistoryAction::ResetMixed}, {"hard", HistoryAction::ResetHard}};
+        const auto found = actions.constFind(action);
+        if (found == actions.constEnd() || commit != session->selectedCommit)
+            return;
+        request.action = found.value();
+        switch (request.action) {
+        case HistoryAction::CherryPick: plan.summary = tr("Cherry-pick commit"); break;
+        case HistoryAction::Revert: plan.summary = tr("Revert commit"); break;
+        case HistoryAction::ResetSoft: plan.summary = tr("Soft reset"); break;
+        case HistoryAction::ResetMixed: plan.summary = tr("Mixed reset"); break;
+        case HistoryAction::ResetHard: plan.summary = tr("Hard reset"); break;
+        case HistoryAction::Merge: return;
+        }
+    }
+    plan.history = request;
+    submitChangesPlan(plan, false);
+}
+
 void AppViewModel::submitChangesPlan(WritePlan plan, bool commit, bool discard)
 {
     auto session = findSession(sessions_, activeId_);
     session->writingRef = session->undoingRef = false;
+    session->writingHistory = plan.history.has_value();
+    session->undoingHistory = false;
     session->writingCommit = commit;
     session->writingDiscard = discard;
     session->writingPatch = plan.patchGuard.has_value();
@@ -919,7 +1000,15 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     const bool success = result.state == WriteState::Succeeded;
     const bool isRemote = result.id == remoteJob_;
     session->changesWrite = 0;
-    session->awaitingWriteRefresh = result.affectedScopes & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u));
+    const bool history = session->writingHistory;
+    session->awaitingWriteRefresh = result.affectedScopes
+        & (Index | Worktree | ((session->writingRef || isRemote) ? Refs : 0u) | (history ? Head | Refs : 0u));
+    if (history && !session->undoingHistory && !result.recoveryId.isEmpty() && result.affectedScopes)
+        session->lastHistoryChange = result.recoveryId;
+    if (success && session->undoingHistory)
+        session->lastHistoryChange.clear();
+    const bool historyUndo = session->undoingHistory;
+    session->writingHistory = session->undoingHistory = false;
     if (session->writingRef && !session->undoingRef && !result.recoveryId.isEmpty()
         && (result.affectedScopes & Refs))
         session->lastRefChange = result.recoveryId;
@@ -934,7 +1023,9 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
         session->writeFeedback = session->writingCommit ? tr("Commit saved.")
             : session->writingDiscard ? tr("Changes discarded.")
             : session->undoingDiscard ? tr("Discard undone.")
-            : session->writingRef ? tr("Repository refs updated.") : QString{};
+            : session->writingRef ? tr("Repository refs updated.")
+            : historyUndo ? tr("History operation undone.")
+            : history ? tr("History operation completed.") : QString{};
         if (session->writingCommit) {
             if (session->writingAmend)
                 session->amendDraft.clear();
@@ -956,6 +1047,12 @@ void AppViewModel::applyChangesWriteResult(const WriteResult &result)
     } else if (isRemote) {
         session->writeFeedback.clear();
         session->writeError = false;
+    } else if (result.state == WriteState::HistoryPreflight) {
+        session->writeFeedback = tr("History operation stopped. Check for local edits, an active Git operation, a moved source, or unsupported paths.");
+    } else if (history) {
+        session->writeFeedback = result.state == WriteState::PartialFailure
+            ? tr("Git did not finish. Check for conflicts or a pending Git operation. Use Undo history to restore the previous state.")
+            : tr("Git could not finish the history operation.");
     } else if (session->writingRef) {
         session->writeFeedback = tr("Git refused the ref operation. Check branch state, local edits, and linked worktrees.");
     } else if (session->writingPatch) {
@@ -1202,7 +1299,8 @@ QVariantList AppViewModel::sidebarRows() const
         if (pinned)
             label = tr("★ %1").arg(label);
         rows.append(QVariantMap{{"label", label}, {"heading", false}, {"head", current}, {"name", name},
-                                {"local", local}, {"tag", tag}, {"pinned", pinned}, {"hidden", hidden}});
+                                {"local", local}, {"tag", tag}, {"pinned", pinned}, {"hidden", hidden},
+                                {"commit", QString::fromStdString(ref.directId)}});
         previousKind = kind;
     };
     for (const auto &ref : snapshot.refs)
@@ -1389,6 +1487,7 @@ QVariantMap AppViewModel::commitDetails() const
     return {
         {QStringLiteral("id"), QString::fromLatin1(details.id.c_str())},
         {QStringLiteral("message"), QString::fromUtf8(details.message.c_str()).trimmed()},
+        {QStringLiteral("comparisonBase"), QString::fromStdString(details.comparisonBase)},
         {QStringLiteral("author"), QString::fromUtf8(details.author.c_str())},
         {QStringLiteral("email"), QString::fromUtf8(details.email.c_str())},
         {QStringLiteral("date"), QDateTime::fromSecsSinceEpoch(details.authorSeconds, Qt::OffsetFromUTC,
@@ -1414,7 +1513,7 @@ void AppViewModel::openChangedFile(int row)
     const auto before = path->kind == core::ChangeKind::Added ? std::string()
         : path->previousPath.empty() ? path->path : path->previousPath;
     const auto after = path->kind == core::ChangeKind::Deleted ? std::string() : path->path;
-    diff_.open(session->snapshot->directory, session->details->id, before, after);
+    diff_.open(session->snapshot->directory, session->details->id, before, after, session->details->comparisonBase);
 }
 
 void AppViewModel::selectGraphRow(int row)
@@ -1424,22 +1523,51 @@ void AppViewModel::selectGraphRow(int row)
         return;
 
     auto session = findSession(sessions_, activeId_);
-    const auto commit = id.toLatin1().toStdString();
-    if (session->selectedCommit == id)
+    if (session == sessions_.end() || session->selectedCommit == id)
         return;
-
-    diff_.clear();
     session->selectedCommit = id;
+    emit selectionChanged();
+    requestCommitDetails();
+}
+
+QString AppViewModel::rangeBase() const
+{
+    const auto *session = activeSession();
+    return session ? session->rangeBase : QString{};
+}
+
+void AppViewModel::markRangeBase()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || session->selectedCommit.isEmpty())
+        return;
+    session->rangeBase = session->selectedCommit;
+    requestCommitDetails();
+}
+
+void AppViewModel::compareRange(bool enabled)
+{
+    const auto *session = activeSession();
+    if (!session || session->selectedCommit.isEmpty() || (enabled && session->rangeBase.isEmpty()))
+        return;
+    requestCommitDetails(enabled ? session->rangeBase : QString{});
+}
+
+void AppViewModel::requestCommitDetails(const QString &base)
+{
+    auto session = findSession(sessions_, activeId_);
+    diff_.clear();
+    const auto commit = session->selectedCommit.toStdString();
     session->details.reset();
     session->detailsPending = true;
     const auto directory = session->snapshot->directory;
     const int sessionId = session->id;
     const auto generation = session->detailGeneration;
     const unsigned int request = ++*generation;
-    QMetaObject::invokeMethod(worker_, [this, directory, commit, generation, request, sessionId] {
+    QMetaObject::invokeMethod(worker_, [this, directory, commit, base, generation, request, sessionId] {
         if (QThread::currentThread()->isInterruptionRequested() || generation->load() != request)
             return;
-        const auto details = core::readCommitDetails(directory, commit);
+        const auto details = core::readCommitDetails(directory, commit, base.toStdString());
         QMetaObject::invokeMethod(this, [this, details, generation, request, sessionId] {
             auto session = findSession(sessions_, sessionId);
             if (session == sessions_.end() || generation->load() != request)
@@ -1451,7 +1579,6 @@ void AppViewModel::selectGraphRow(int row)
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 
-    emit selectionChanged();
     refreshCommitDetails();
 }
 
