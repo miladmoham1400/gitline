@@ -92,18 +92,25 @@ Rectangle {
                 property bool selectable: review.partial && (modelData.hunk >= 0 || modelData.line >= 0)
                 property bool selected: modelData.hunk >= 0 ? review.hunk === modelData.hunk
                     : review.lines.indexOf(modelData.line) >= 0
-                color: selected || activeFocus ? review.theme.accentFill : review.theme.canvas
+                color: selected ? review.theme.accentFill : review.theme.canvas
+                border.width: activeFocus ? 2 : 0
+                border.color: review.theme.focus
                 objectName: modelData.hunk >= 0 ? "patchHunkRow" : modelData.line >= 0 ? "patchLineRow" : ""
                 activeFocusOnTab: selectable
-                Accessible.role: Accessible.CheckBox
+                Accessible.role: selectable ? Accessible.CheckBox : Accessible.StaticText
+                Accessible.checkable: selectable
                 Accessible.checked: selected
-                Accessible.name: modelData.text
-                Accessible.onPressAction: review.select(modelData)
+                Accessible.name: modelData.hunk >= 0 ? qsTr("Hunk %1: %2").arg(modelData.hunk + 1).arg(modelData.text)
+                    : modelData.text
+                Accessible.onPressAction: if (selectable) review.select(modelData)
+                Accessible.onToggleAction: if (selectable) review.select(modelData)
                 Keys.onSpacePressed: review.select(modelData)
                 Keys.onReturnPressed: review.select(modelData)
+                Keys.onEnterPressed: review.select(modelData)
 
                 Text {
                     id: rowText
+                    Accessible.ignored: true
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.right: parent.right

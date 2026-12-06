@@ -11,6 +11,7 @@ QtObject {
     readonly property color text: highContrast ? "#ffffff" : light ? "#202437" : "#f0f1f8"
     readonly property color muted: highContrast ? "#d0def5" : light ? "#515c72" : "#a8b1c9"
     readonly property color accent: highContrast ? "#d2c2ff" : light ? "#5544bd" : "#b2a1ff"
+    readonly property color focus: highContrast ? "#f5d276" : light ? "#4c37ab" : "#c5b6ff"
     readonly property color accentFill: highContrast ? "#423365" : light ? "#eeeaff" : "#30264d"
     readonly property color green: highContrast ? "#85f0b5" : light ? "#137053" : "#6ce0ad"
     readonly property color amber: highContrast ? "#ffd481" : light ? "#875007" : "#f2bc71"

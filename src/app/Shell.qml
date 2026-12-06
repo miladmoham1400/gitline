@@ -34,6 +34,7 @@ Rectangle {
         hostingPanel.focusPanel()
     }
     property var previousFocus
+    Component.onCompleted: if (!designPreview && viewState === "empty") repositoryBar.focusPath()
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
     function openPalette() {
@@ -49,8 +50,10 @@ Rectangle {
 
     function dismissPalette() {
         paletteOpen = false
-        if (previousFocus && previousFocus.visible)
+        if (previousFocus && previousFocus.visible && previousFocus.enabled)
             previousFocus.forceActiveFocus()
+        else
+            repositoryBar.focusPath()
         previousFocus = null
     }
 
@@ -206,6 +209,7 @@ Rectangle {
     readonly property alias gitUnavailableShown: gitNotice.visible
     property bool designPreview: false
     property bool light: false
+    property bool forceLight: false
     property string viewState: designPreview ? "ready" : "empty"
     property int activeTab: 0
 
@@ -214,14 +218,14 @@ Rectangle {
 
     Theme {
         id: theme
-        light: shell.light
+        light: shell.light || shell.forceLight
         highContrast: !shell.designPreview && !!shell.historyController
             && shell.historyController.productivityPreferences.theme === "high-contrast"
     }
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen
         spacing: 0
 
         Rectangle {
@@ -321,8 +325,9 @@ Rectangle {
 
                 ShellButton {
                     theme: theme
-                    label: shell.light ? qsTr("Dark theme") : qsTr("Light theme")
-                    onTriggered: shell.light = !shell.light
+                    visible: !theme.highContrast
+                    label: theme.light ? qsTr("Dark theme") : qsTr("Light theme")
+                    onTriggered: { shell.light = !theme.light; shell.forceLight = false }
                 }
             }
 
@@ -722,6 +727,8 @@ Rectangle {
 
                 Text {
                     objectName: "workspaceStateHeading"
+                    Accessible.role: shell.viewState === "error" ? Accessible.AlertMessage : Accessible.Heading
+                    Accessible.name: text
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
@@ -740,12 +747,21 @@ Rectangle {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     text: shell.viewState === "loading" ? qsTr("Reading repository metadata.")
-                        : shell.viewState === "error" ? qsTr("Check the repository location and access permissions.")
+                        : shell.viewState === "error" ? qsTr("Check that the folder contains a Git repository and that you can read it.")
                         : shell.viewState === "repository" || shell.viewState === "unborn" ? shell.headName
-                        : qsTr("Enter a repository folder path to open a tab.")
+                        : qsTr("Enter the path to an existing Git repository, or use Remote to clone one.")
                     textFormat: Text.PlainText
                     color: theme.muted
                     font.pixelSize: theme.body
+                }
+
+                ShellButton {
+                    objectName: "focusRepositoryPath"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    theme: theme
+                    visible: shell.viewState === "empty" || shell.viewState === "error"
+                    label: shell.viewState === "error" ? qsTr("Try another path") : qsTr("Enter repository path")
+                    onTriggered: repositoryBar.focusPath()
                 }
 
                 Text {
@@ -839,7 +855,7 @@ Rectangle {
         visible: shell.preferencesOpen
         theme: theme
         controller: shell.historyController
-        onClosed: { shell.forceActiveFocus(); shell.preferencesOpen = false }
+        onClosed: { shell.preferencesOpen = false; repositoryBar.focusPath() }
     }
 
     HostingPanel {

@@ -11,7 +11,8 @@ Rectangle {
     signal accepted()
     function focusInput() { input.forceActiveFocus() }
     color: theme.surface
-    border.color: input.activeFocus ? theme.accent : theme.line
+    border.color: input.activeFocus ? theme.focus : theme.line
+    border.width: input.activeFocus ? 2 : 1
     implicitHeight: 33
     clip: true
     TextInput {
@@ -21,10 +22,13 @@ Rectangle {
         color: field.theme.text
         activeFocusOnTab: true
         selectByMouse: true
+        Accessible.role: Accessible.EditableText
         Accessible.name: field.hint
+        Accessible.passwordEdit: input.echoMode !== TextInput.Normal
         onAccepted: field.accepted()
     }
     Text {
+        Accessible.ignored: true
         anchors.fill: input
         visible: input.text.length === 0
         text: field.hint

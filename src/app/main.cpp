@@ -24,6 +24,8 @@ int main(int argc, char *argv[])
     }
     QElapsedTimer startupClock;
     startupClock.start();
+    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
+    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("GitLane"));
     QCoreApplication::setApplicationVersion(QStringLiteral(GITLANE_VERSION));
