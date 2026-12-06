@@ -200,7 +200,7 @@ jobs:
       - name: Build and verify the Linux Flatpak candidate
         if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
         run: |
-          sudo apt-get install -y flatpak
+          sudo apt-get install -y flatpak libgssapi-krb5-2 libkrb5-3 libk5crypto3 libkrb5support0 libkeyutils1 libcom-err2
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes --no-related flathub \
             org.freedesktop.Platform/x86_64/25.08 org.freedesktop.Sdk/x86_64/25.08
@@ -209,12 +209,33 @@ jobs:
             -o build/flatpak-deps/git-2.54.0.tar.xz
           flatpak run --user --filesystem="$PWD" --command=bash org.freedesktop.Sdk//25.08 \
             "$PWD/tools/build-flatpak-git.sh" "$PWD/build/flatpak-deps/git-2.54.0.tar.xz" "$PWD/build/flatpak-deps/git"
-          tools/package-flatpak.sh build/package/localgit.AppDir build/flatpak-deps/git/app build/package
+          tools/collect-flatpak-kerberos.sh build/flatpak-deps/kerberos
+          tools/package-flatpak.sh build/package/localgit.AppDir build/flatpak-deps/git/app \
+            build/flatpak-deps/kerberos build/package
           flatpak install --user --noninteractive --assumeyes --bundle build/package/localgit-1.0.0-linux-x86_64.flatpak
           tests/smoke-linux-flatpak.sh
+          flatpak run --user --command=sh io.github.miladmoham1400.localgit -ec '
+            command -v curl
+            command -v ssh
+            curl --fail --silent --show-error https://api.github.com/repos/octocat/Hello-World >/dev/null
+            git ls-remote https://github.com/octocat/Hello-World.git HEAD | grep -Eq "^[[:xdigit:]]{40}[[:space:]]+HEAD$"
+          '
           cat build/package/flatpak-size-report.txt >> "$GITHUB_STEP_SUMMARY"
           flatpak info --user --show-size io.github.miladmoham1400.localgit >> "$GITHUB_STEP_SUMMARY"
           flatpak info --user org.freedesktop.Platform//25.08 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Collect source for the Flatpak compatibility libraries
+        if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
+        run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+          mkdir -p build/flatpak-compatibility-source
+          cp build/flatpak-deps/kerberos/licenses/debian-source-packages.txt build/flatpak-compatibility-source/
+          (
+            cd build/flatpak-compatibility-source
+            xargs apt-get source --download-only < debian-source-packages.txt
+          )
+          tar -cf build/package/localgit-flatpak-compatibility-source.tar -C build/flatpak-compatibility-source .
 
       - name: Store verified Flatpak candidate
         if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
@@ -224,6 +245,7 @@ jobs:
           path: |
             build/package/localgit-1.0.0-linux-x86_64.flatpak
             build/package/flatpak-size-report.txt
+            build/package/localgit-flatpak-compatibility-source.tar
           if-no-files-found: error
 
       - name: Smoke-test AppImage on Ubuntu without the SDK
@@ -313,6 +335,7 @@ jobs:
           mkdir -p assets
           mv candidate/appimage/localgit-x86_64.AppImage assets/localgit-1.0.0-linux-x86_64.AppImage
           mv candidate/flatpak/localgit-1.0.0-linux-x86_64.flatpak assets/
+          mv candidate/flatpak/localgit-flatpak-compatibility-source.tar assets/
           mv candidate/source/localgit-linux-corresponding-source.tar assets/
           mkdir source-check
           tar -xf assets/localgit-linux-corresponding-source.tar -C source-check

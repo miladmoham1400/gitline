@@ -7,6 +7,7 @@ localgit is distributed with the project license in this directory. The Qt 5.14.
 - **ICU 56.1**, included in the Linux Qt SDK payload, uses the included license. [Corresponding ICU source](https://github.com/unicode-org/icu/tree/release-56-1).
 - **AppImage type-2 runtime** is included in the AppImage under the included license. [Corresponding runtime source](https://github.com/AppImage/type2-runtime/tree/20251108).
 - **Git**, included in the Flatpak app payload, uses the GPL terms in the included Git COPYING file. The build records the exact source archive and checksum for this copy.
+- **MIT Kerberos, keyutils, and e2fsprogs libcom_err** compatibility libraries are included in the Flatpak for the bundled Qt Network build. See their package copyright files and the exact Debian-family source package versions in `debian-source-packages.txt`.
 - **ANGLE**, included with the Windows Qt SDK, uses the included license. [Corresponding Qt Base source](https://download.qt.io/archive/qt/5.14/5.14.2/submodules/qtbase-everywhere-src-5.14.2.tar.xz).
 - **NSIS 3.11** installer runtime uses the included license. [Corresponding NSIS source](https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/nsis-3.11-src.tar.bz2/download).
 - **Microsoft Visual C++ runtime DLLs** are redistributed app-locally in the Windows payload, subject to [Microsoft's redistributable terms](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files).

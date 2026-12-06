@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 3 ]]; then
-    echo "Usage: $0 APPDIR GIT_INSTALL_TREE OUTPUT_DIRECTORY" >&2
+if [[ $# != 4 ]]; then
+    echo "Usage: $0 APPDIR GIT_INSTALL_TREE KERBEROS_TREE OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 
 project=$(cd -- "$(dirname -- "$0")/.." && pwd)
 appdir=$(realpath "$1")
 git_tree=$(realpath "$2")
-mkdir -p "$3"
-output=$(realpath "$3")
+kerberos=$(realpath "$3")
+mkdir -p "$4"
+output=$(realpath "$4")
 appid=io.github.miladmoham1400.localgit
 runtime=org.freedesktop.Platform
 sdk=org.freedesktop.Sdk
@@ -27,6 +28,8 @@ test -x "$git_tree/bin/git"
 test "$("$git_tree/bin/git" --version)" = "git version 2.54.0"
 test -x "$git_tree/libexec/git-core/git-remote-http"
 test -s "$git_tree/share/licenses/git/COPYING"
+test -s "$kerberos/lib/libgssapi_krb5.so.2"
+test -s "$kerberos/licenses/debian-source-packages.txt"
 files="$staging/app/files"
 mkdir -p "$files"
 # The payload is prebuilt. Exporting it does not require the runtime or SDK.
@@ -38,6 +41,8 @@ sdk=$sdk/x86_64/$runtime_branch
 command=gitlane
 METADATA
 cp -a "$appdir/usr/." "$files/"
+cp -a "$kerberos/lib/." "$files/lib/"
+cp -a "$kerberos/licenses/." "$files/share/licenses/"
 mv "$files/bin/gitlane" "$files/bin/gitlane-ui"
 install -m 755 "$project/packaging/linux/flatpak-launch" "$files/bin/gitlane"
 install -m 755 "$git_tree/bin/git" "$files/bin/git"
