@@ -36,3 +36,5 @@
 **Windows milestone verification deferral (2026-12-05).** Milad approved deferring the Windows x64 NSIS and portable ZIP milestone builds and clean-machine tests until feature development ends. GL-017 and GL-024 verify the Linux candidates. GL-034 completes Windows verification and publishes v0.1 and v0.5 with their full package matrix before GL-033. The v1.0 package matrix and clean-machine acceptance criteria remain in GL-033.
 
 **Current delivery scope (2026-12-06).** Milad approved focusing on Linux x86_64. GL-032 uses Linux accessibility and usability evidence. GL-033 releases AppImage and Flatpak independently of GL-034. Windows and macOS package and native accessibility checks are deferred until those platforms return to scope. This supersedes the cross-platform release gate and milestone publication ordering for the current phase.
+
+**Public release name.** Milad selected **localgit** for the Linux v1.0 release. Preserve the existing settings and keychain identifiers for compatibility. Verify public name availability before distribution.

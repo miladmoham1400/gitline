@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -28,12 +29,14 @@ int main(int argc, char *argv[])
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("GitLane"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("localgit"));
     QCoreApplication::setApplicationVersion(QStringLiteral(GITLANE_VERSION));
     QCoreApplication::setOrganizationDomain(QStringLiteral("io.github.miladmoham1400"));
 
     QCommandLineParser options;
     options.addHelpOption();
-    options.addVersionOption();
+    const QCommandLineOption version({QStringLiteral("v"), QStringLiteral("version")},
+                                     QStringLiteral("Show version information."));
     const QCommandLineOption smoke(QStringLiteral("smoke"), QStringLiteral("Verify QML startup and exit."));
     const QCommandLineOption preview(QStringLiteral("design-preview"), QStringLiteral("Show a sample repository."));
     const QCommandLineOption light(QStringLiteral("light"), QStringLiteral("Start in the light theme."));
@@ -55,9 +58,13 @@ int main(int argc, char *argv[])
     const QCommandLineOption benchmark(QStringLiteral("benchmark"), QStringLiteral("Measure application frames and history."));
     const QCommandLineOption benchmarkQuery(QStringLiteral("benchmark-query"), QStringLiteral("Search term for the history benchmark."),
                                              QStringLiteral("text"), QStringLiteral("fixture"));
-    options.addOptions({smoke, preview, light, compact, staging, capture, repository,
+    options.addOptions({version, smoke, preview, light, compact, staging, capture, repository,
                         gitExecutable, expectedHead, missingGit, expectedGraphRows, benchmark, benchmarkQuery});
     options.process(app);
+    if (options.isSet(version)) {
+        std::printf("localgit %s\n", GITLANE_VERSION);
+        return EXIT_SUCCESS;
+    }
     if (options.isSet(capture) && (!options.isSet(preview) || options.isSet(smoke)))
         options.showHelp(EXIT_FAILURE);
 

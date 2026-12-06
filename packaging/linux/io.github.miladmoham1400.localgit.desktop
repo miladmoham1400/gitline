@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=GitLane
+Name=localgit
 Comment=Desktop Git client
 Exec=gitlane
-Icon=io.github.miladmoham1400.gitlane
+Icon=io.github.miladmoham1400.localgit
 Terminal=false
 Categories=Development;RevisionControl;

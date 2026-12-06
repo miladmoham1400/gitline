@@ -11,10 +11,10 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 binary=$(realpath "$1")
 mkdir -p "$2"
 output=$(realpath "$2")
-appdir="$output/GitLane.AppDir"
+appdir="$output/localgit.AppDir"
 tools="$output/tools"
-appid=io.github.miladmoham1400.gitlane
-artifact="$output/GitLane-x86_64.AppImage"
+appid=io.github.miladmoham1400.localgit
+artifact="$output/localgit-x86_64.AppImage"
 qt_libs=$(qmake -query QT_INSTALL_LIBS)
 qt_plugins=$(qmake -query QT_INSTALL_PLUGINS)
 qt_qml=$(qmake -query QT_INSTALL_QML)

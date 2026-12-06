@@ -1,8 +1,8 @@
-# GitLane
+# localgit
 
-GitLane is a desktop Git client for working with local repositories, reviewing changes, and inspecting or managing history. It uses Qt Quick and libgit2 with system Git for command-line workflows.
+localgit is a desktop Git client for working with local repositories, reviewing changes, and inspecting or managing history. It uses Qt Quick and libgit2 with system Git for command-line workflows.
 
-![GitLane demo showing a branch and merge in the commit graph, selection of a hunk for staging, and a reviewed recovery snapshot.](docs/design/accessibility/workflow.gif)
+![Desktop demo showing a branch and merge in the commit graph, selection of a hunk for staging, and a reviewed recovery snapshot.](docs/design/accessibility/workflow.gif)
 
 The demo follows the commit graph, hunk staging, and recovery snapshot review.
 

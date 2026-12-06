@@ -11,13 +11,13 @@ appdir=$(realpath "$1")
 git_tree=$(realpath "$2")
 mkdir -p "$3"
 output=$(realpath "$3")
-appid=io.github.miladmoham1400.gitlane
+appid=io.github.miladmoham1400.localgit
 runtime=org.freedesktop.Platform
 sdk=org.freedesktop.Sdk
 runtime_branch=25.08
 branch=stable
 version=$(<"$project/packaging/version.txt")
-artifact="$output/GitLane-$version-linux-x86_64.flatpak"
+artifact="$output/localgit-$version-linux-x86_64.flatpak"
 flatpak=${FLATPAK:-flatpak}
 staging=$(mktemp -d "$output/.flatpak.XXXXXX")
 trap 'rm -rf -- "$staging"' EXIT

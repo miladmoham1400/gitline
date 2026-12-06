@@ -6,7 +6,7 @@ Window {
     minimumWidth: 680
     minimumHeight: 580
     visible: true
-    title: qsTr("GitLane")
+    title: qsTr("localgit")
 
     readonly property alias backendVersion: shell.backendVersion
     function benchmarkScroll(offset) { shell.benchmarkScroll(offset) }

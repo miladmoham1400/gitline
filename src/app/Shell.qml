@@ -252,7 +252,7 @@ Rectangle {
                 }
 
                 Text {
-                    text: qsTr("GitLane")
+                    text: qsTr("localgit")
                     color: theme.text
                     font.pixelSize: theme.heading
                     font.bold: true
