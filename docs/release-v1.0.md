@@ -17,12 +17,13 @@ A clean Flatpak import verified metadata, the bundled Git executable, and the no
 
 ## Performance
 
-Measurements use the Linux Release binary and the project benchmark procedures. The larger local fixture is synthetic. Retain the pinned Linux v6.12 history run as a separate prepublication check.
+Measurements use the Linux Release binary and the project benchmark procedures. The larger local fixture is synthetic. The Linux CI run measured the complete pinned v6.12 history in three samples and reported no performance violations. Its median startup across the separate startup samples was 73 ms. [History benchmark artifact](https://github.com/miladmoham1400/gitline/actions/runs/47674014573)
 
 | Workload | Median startup | Median open | Median scrolling | Median search | Median peak RSS |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 12,000-commit fixture | 178 ms | 54 ms | 61.79 FPS | 11 ms | 165,224 KiB |
 | Indexed 1,200,000-commit fixture | — | 293 ms | 61.79 FPS | 9 ms | 238,676 KiB |
+| Indexed Linux v6.12, 1,311,256 commits, CI | 73 ms | 256 ms | 61.79 FPS | 19 ms | 214,428 KiB |
 
 The eight 10,000-file refresh scenarios took up to 4 ms of execution time with the 150 ms debounce measured separately.
 
@@ -34,3 +35,11 @@ The eight 10,000-file refresh scenarios took up to 4 ms of execution time with t
 4. Install the bundle in a fresh user installation and run the actual application with the declared runtime. Test local clone and write workflows, history, reviewer operations, and repository health against synthetic repositories. Confirm Git HTTPS and SSH, hosting HTTPS, and keychain availability in the sandbox. Repeat startup, package size, and performance checks. The flatpak includes app files. The shared runtime is downloaded separately.
 5. Check every shipped component against the source archive, binary inventory, license, and notices. Make corresponding source for bundled components available through the release channel, and document how to rebuild and substitute interface-compatible shared libraries in both package formats. The AppImage exposes its Qt libraries through extraction. The Flatpak export can use an AppDir with substituted libraries. Verify both procedures before public distribution. [Qt distribution obligations](https://www.qt.io/development/open-source-lgpl-obligations) · [Flatpak single-file bundles](https://docs.flatpak.org/en/latest/single-file-bundles.html)
 6. After verifying public use of the name and completing validation, build the final branded artifacts, verify their checksums, and publish the tag, packages, notices, corresponding source, and release announcement.
+
+## Corresponding source and library replacement
+
+Run `tools/collect-linux-release-source.sh build/linux-corresponding-source` to collect the bundled dependencies. The archive contains the exact Qt module sources, ICU, libgit2, QtKeychain, Git, and the AppImage runtime with its libfuse and squashfuse inputs. Verify the archive contents with its `SHA256SUMS`. The app source and build scripts are in this repository at the release tag. The shared Freedesktop runtime is installed from Flathub and has its own source and build records.
+
+To substitute an interface-compatible Qt library in the AppImage, extract it using `./localgit-1.0.0-linux-x86_64.AppImage --appimage-extract`, copy the rebuilt library to its existing name inside `squashfs-root/usr/lib/`, and start `./squashfs-root/AppRun`. Keep the library ABI and SONAME compatible. We substituted the Qt 5.14.2 SDK's unstripped `libQt5Core.so.5` for the packaged stripped copy and passed startup smoke. The loader trace confirmed it loaded the replacement.
+
+For Flatpak, copy the interface-compatible replacement over the existing library in `localgit.AppDir/usr/lib/` after preparing the AppDir. Re-run the Flatpak packaging command in step 3. Install the rebuilt bundle into an isolated user installation and run `tests/smoke-linux-flatpak.sh` with the declared Freedesktop runtime in place. The command keeps the original package file available for reinstall.

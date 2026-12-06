@@ -13,6 +13,12 @@ on:
         description: Benchmark full Linux v6.12 commit history
         type: boolean
         default: false
+      linux_release_run:
+        description: Verified Linux package run ID for the v1.0.0 draft
+        type: string
+      linux_source_run:
+        description: Verified Linux corresponding-source run ID for the v1.0.0 draft
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +30,7 @@ env:
 
 jobs:
   smoke:
+    if: github.event_name != 'workflow_dispatch' || inputs.linux_release_run == ''
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -257,3 +264,60 @@ jobs:
           path: build/linux-corresponding-source/localgit-linux-corresponding-source.tar
           compression-level: 0
           if-no-files-found: error
+
+  stage-linux-release:
+    name: Stage verified Linux assets on the release draft
+    if: github.event_name == 'workflow_dispatch' && inputs.linux_release_run != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PACKAGE_RUN: ${{ inputs.linux_release_run }}
+      SOURCE_RUN: ${{ inputs.linux_source_run }}
+    steps:
+      - name: Check that the Linux jobs passed and the release is a draft
+        run: |
+          [[ $PACKAGE_RUN =~ ^[0-9]+$ && $SOURCE_RUN =~ ^[0-9]+$ ]]
+          gh release view v1.0.0 --json isDraft --jq '.isDraft' | grep -Fx true
+          gh api "repos/$GH_REPO/actions/runs/$PACKAGE_RUN/jobs" \
+            --jq '.jobs[] | select(.name == "Linux x86_64") | .conclusion' | grep -Fx success
+          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN/jobs" \
+            --jq '.jobs[] | select(.name == "Collect Linux corresponding source") | .conclusion' | grep -Fx success
+      - name: Download verified AppImage
+        uses: actions/download-artifact@v4
+        with:
+          name: gitlane-test-appimage
+          path: candidate/appimage
+          run-id: ${{ inputs.linux_release_run }}
+          github-token: ${{ github.token }}
+      - name: Download verified Flatpak
+        uses: actions/download-artifact@v4
+        with:
+          name: localgit-linux-flatpak-candidate
+          path: candidate/flatpak
+          run-id: ${{ inputs.linux_release_run }}
+          github-token: ${{ github.token }}
+      - name: Download corresponding source
+        uses: actions/download-artifact@v4
+        with:
+          name: localgit-linux-corresponding-source
+          path: candidate/source
+          run-id: ${{ inputs.linux_source_run }}
+          github-token: ${{ github.token }}
+      - name: Check and upload release assets
+        run: |
+          mkdir -p assets
+          mv candidate/appimage/localgit-x86_64.AppImage assets/localgit-1.0.0-linux-x86_64.AppImage
+          mv candidate/flatpak/localgit-1.0.0-linux-x86_64.flatpak assets/
+          mv candidate/source/localgit-linux-corresponding-source.tar assets/
+          mkdir source-check
+          tar -xf assets/localgit-linux-corresponding-source.tar -C source-check
+          (cd source-check && sha256sum --check SHA256SUMS)
+          cd assets
+          sha256sum localgit-* | tee SHA256SUMS.linux
+          cat SHA256SUMS.linux >> "$GITHUB_STEP_SUMMARY"
+          gh release upload v1.0.0 localgit-* SHA256SUMS.linux
