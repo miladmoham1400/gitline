@@ -1,0 +1,36 @@
+# Linux v1.0 Candidate
+
+The release target is Linux x86_64. This candidate uses the working name GitLane. A different visual Git client already uses GitLane publicly. Milad chose a new public name and deferred selecting it. Pick the name and review public uses again before rebuilding and making a public release. [Existing GitLane project](https://github.com/Siomkin/GitLane)
+
+## Local artifacts
+
+Artifacts and the checksum manifest are under `build/gl033/artifacts/`. The binary reports version 1.0.0. Qt is 5.14.2, libgit2 is 1.9.7, and QtKeychain is 0.15.0. The Flatpak uses Freedesktop Platform 25.08 x86_64 and includes Git 2.54.0.
+
+| Package | Download bytes | Extracted payload bytes | Verification |
+| --- | ---: | ---: | --- |
+| AppImage | 23,566,840 | 62,272,937 | Below the 25,165,824-byte download and 68,157,440-byte payload caps. |
+| Flatpak | 19,920,744 | 68,903,128 | Bundle imported into a fresh user installation. Flatpak reports 68,924,928 installed app bytes. Runtime transfer and installed size are separate. |
+
+The AppImage passed startup and repository smoke. The Ubuntu 24.04 X11 walkthrough used Git 2.43.0 and verified opening a repository, selecting a hunk, staging it, committing it, reviewing a verified recovery snapshot, and restoring the prior history with the staged change intact. Core reported 54 passing checks and Qt Quick reported 58. The separate GitLab HTTPS fixture exercised trusted and rejected certificates. The footer opens the existing releases page when selected.
+
+A clean Flatpak import verified metadata, the bundled Git executable, and the notice files. Complete application smoke inside the declared runtime before approving the Flatpak size baseline. The Flathub runtime install timed out while fetching a static delta, and a direct object retry returned HTTP 403. The locally exported Git executable was compiled on the build host. Rebuild Git in the target SDK and rerun sandbox checks for the public candidate.
+
+## Performance
+
+Measurements use the Linux Release binary and the project benchmark procedures. The larger local fixture is synthetic. Retain the pinned Linux v6.12 history run as a separate prepublication check.
+
+| Workload | Median startup | Median open | Median scrolling | Median search | Median peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 12,000-commit fixture | 178 ms | 54 ms | 61.79 FPS | 11 ms | 165,224 KiB |
+| Indexed 1,200,000-commit fixture | — | 293 ms | 61.79 FPS | 9 ms | 238,676 KiB |
+
+The eight 10,000-file refresh scenarios took up to 4 ms of execution time with the 150 ms debounce measured separately.
+
+## Rebuild and verify
+
+1. Build Release using the pinned SDKs in [AGENTS.md](../AGENTS.md). Use `tools/package-appimage.sh` to produce the AppImage and its AppDir. Keep the candidate checksum manifest alongside the packages.
+2. Install the Freedesktop Platform and SDK for x86_64 branch 25.08 in a clean Flatpak installation. Obtain the [Git 2.54.0 source archive](https://www.kernel.org/pub/software/scm/git/git-2.54.0.tar.xz). The checksum is pinned in `tools/build-flatpak-git.sh`.
+3. Inside the SDK, run `tools/build-flatpak-git.sh /path/to/git-2.54.0.tar.xz /path/to/git-install`. From the host, run `tools/package-flatpak.sh build/package/GitLane.AppDir /path/to/git-install/app build/package`.
+4. Install the bundle in a fresh user installation and run the actual application with the declared runtime. Test local clone and write workflows, history, reviewer operations, and repository health against synthetic repositories. Confirm Git HTTPS and SSH, hosting HTTPS, and keychain availability in the sandbox. Repeat startup, package size, and performance checks. The flatpak includes app files. The shared runtime is downloaded separately.
+5. Check every shipped component against the source archive, binary inventory, license, and notices. Make corresponding source for bundled components available through the release channel, and document how to rebuild and substitute interface-compatible shared libraries in both package formats. The AppImage exposes its Qt libraries through extraction. The Flatpak export can use an AppDir with substituted libraries. Verify both procedures before public distribution. [Qt distribution obligations](https://www.qt.io/development/open-source-lgpl-obligations) · [Flatpak single-file bundles](https://docs.flatpak.org/en/latest/single-file-bundles.html)
+6. After selecting the public name and completing validation, build the final branded artifacts, verify their checksums, and publish the tag, packages, notices, corresponding source, and release announcement.

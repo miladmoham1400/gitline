@@ -1,6 +1,6 @@
 # Release package size baseline
 
-GL-003 produces one test artifact, a Linux x86_64 AppImage built with Qt 5.14.2 and libgit2 1.9.7. The test image uses the pinned x86_64 type-2 runtime with zstd-compressed SquashFS. Measure the Windows milestone NSIS and portable ZIP in [GL-034](tasks.md#gl-034), and macOS DMG and Flatpak when built in [GL-033](tasks.md#gl-033). Set each new format's cap from its own smallest verified build. The AppImage is not a size proxy for those formats.
+GL-003 produces one test artifact, a Linux x86_64 AppImage built with Qt 5.14.2 and libgit2 1.9.7. The test image uses the pinned x86_64 type-2 runtime with zstd-compressed SquashFS. Measure the Windows milestone NSIS and portable ZIP in [GL-034](tasks.md#gl-034), and Flatpak when built in [GL-033](tasks.md#gl-033). Set each new format's cap from its own smallest verified build. Track the deferred macOS DMG separately when macOS delivery resumes.
 
 ## Measured baseline and caps
 

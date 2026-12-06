@@ -823,14 +823,29 @@ Rectangle {
                 font.pixelSize: theme.small
             }
 
-            Text {
-                objectName: "backendLabel"
+            Row {
                 anchors.right: parent.right
                 anchors.rightMargin: theme.gutter
                 anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("libgit2 %1").arg(shell.backendVersion)
-                color: theme.muted
-                font.pixelSize: theme.small
+                spacing: 10
+
+                Text {
+                    objectName: "backendLabel"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("libgit2 %1").arg(shell.backendVersion)
+                    color: theme.muted
+                    font.pixelSize: theme.small
+                }
+
+                ShellButton {
+                    objectName: "releaseLink"
+                    height: 24
+                    theme: theme
+                    visible: !shell.designPreview
+                    label: Qt.application.version ? qsTr("Releases · %1").arg(Qt.application.version) : qsTr("Releases")
+                    Accessible.description: qsTr("Opens the project releases page in your browser.")
+                    onTriggered: Qt.openUrlExternally("https://github.com/miladmoham1400/gitline/releases")
+                }
             }
         }
     }
