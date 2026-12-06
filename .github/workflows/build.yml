@@ -242,3 +242,18 @@ jobs:
             build/package/localgit-1.0.0-linux-x86_64.flatpak
             build/package/flatpak-size-report.txt
           if-no-files-found: error
+
+  linux-corresponding-source:
+    name: Collect Linux corresponding source
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[linux release source]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/collect-linux-release-source.sh build/linux-corresponding-source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localgit-linux-corresponding-source
+          path: build/linux-corresponding-source/localgit-linux-corresponding-source.tar
+          compression-level: 0
+          if-no-files-found: error
