@@ -23,11 +23,11 @@ The measured ratios below are the minima for the shared text roles and tested su
 | Light | 5.71:1 | 7.31:1 |
 | High contrast | 6.81:1 | 7.59:1 |
 
-## Pending on Windows and macOS
+## Deferred Windows and macOS checks
 
-Run the pinned Release build, Core and Quick suites, and repository smoke at the GL-032 branch tip. With a native screen reader, repeat onboarding, invalid-path recovery, palette focus restoration, history selection, hunk staging, and journal review. Check minimum window size, system scaling at 100% and 200% or the nearest available equivalents, dark/light/high-contrast themes, and loading and empty states. Save screenshots and record the screen reader, OS build, scaling, and any failures.
+When these platforms return to scope, run the pinned Release build, Core and Quick suites, and repository smoke on the candidate revision. With a native screen reader, repeat onboarding, invalid-path recovery, palette focus restoration, history selection, hunk staging, and journal review. Check minimum window size, system scaling at 100% and 200% or the nearest available equivalents, dark/light/high-contrast themes, and loading and empty states. Save screenshots and record the screen reader, OS build, scaling, and any failures.
 
 | Platform | Assistive technology | Result |
 | --- | --- | --- |
-| Windows x64 | Narrator or NVDA | Pending native verification |
-| macOS Apple Silicon with Rosetta 2 | VoiceOver | Pending native verification |
+| Windows x64 | Narrator or NVDA | Deferred |
+| macOS Apple Silicon with Rosetta 2 | VoiceOver | Deferred |

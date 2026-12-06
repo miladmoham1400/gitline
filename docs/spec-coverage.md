@@ -25,5 +25,5 @@ This map uses the original [product and technical spec](product-spec.md). Task s
 - **Installer size.** The source provides performance budgets and package formats. GL-003 adds a measured size baseline and caps per platform, format, and architecture, and release tasks check them.
 - **Estimates and competitive positioning.** The source's part-time dates are estimates. GL-032 uses concrete demos of three differentiators as release evidence.
 
-- **Milestone publication timing.** GL-017 and GL-024 deliver verified Linux candidates. GL-034 builds and verifies the corresponding Windows packages and publishes both complete milestones after feature development and before the v1.0 release.
+- **Current delivery scope.** GL-032 and GL-033 target Linux x86_64. GL-017 and GL-024 retain the verified Linux candidates. GL-034 is deferred until Windows delivery resumes. Native Windows and macOS checks remain documented for future delivery.
 - **Repository maintenance.** GL-031 covers local health inspection and maintenance planning in v1.0. [GL-036](tasks.md#gl-036) defines separate execution and recovery requirements after v1.0.

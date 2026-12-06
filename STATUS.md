@@ -3,11 +3,11 @@
 Planning last updated on 2026-12-06.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-032](docs/tasks.md#gl-032)
-- Current owner — Milad
-- Working branch — codex/gl-032
-- Next step — Run the native Windows and macOS checks from the [accessibility audit](docs/accessibility-audit.md) on this branch.
-- Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — main
+- Next step — Start [GL-033](docs/tasks.md#gl-033) for the Linux v1.0 release from updated main.
+- Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
 
@@ -46,7 +46,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | DONE |
 | [GL-031](docs/tasks.md#gl-031) | DONE |
-| [GL-032](docs/tasks.md#gl-032) | BLOCKED |
+| [GL-032](docs/tasks.md#gl-032) | DONE |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
@@ -57,8 +57,8 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-06 / Milad / GL-032 / codex/gl-032
 - Completed — Improved onboarding and error recovery, keyboard focus, accessible roles and actions, native scaling, and compact history layout. Added the README demo, contributor architecture summary, user guide, and six screenshots in the [accessibility audit](docs/accessibility-audit.md).
 - Verified — Linux Release build, 54 passing Core checks, 58 passing Qt Quick checks, 200% accessibility checks, application and repository smoke. Linux AT-SPI exposed initial path focus, a heading, the invalid-path alert, command search focus, and focus restoration after Escape. The AppImage staged a hunk, committed it, and exposed a verified recovery snapshot in a clean Ubuntu 24.04 X11 session. AppImage download is 23,566,840 bytes.
-- Blocker — Native Windows x64 and macOS with Rosetta 2 are unavailable in this environment. The [GL-032 branch workflow](https://github.com/miladmoham1400/gitline/actions/runs/47611244965) could not start any job because of the GitHub Actions payment or spending limit gate. Native screen reader and display checks remain required for GL-032 acceptance.
-- Next step — Obtain access to both native targets. Build the branch and complete the checks in the audit with Narrator or NVDA and VoiceOver, record results and screenshots, resolve regressions, and then complete and merge GL-032. Keep GL-034 pending until GL-032 is complete.
+- Scope decision — Milad approved Linux-only delivery for the current phase. Native Windows and macOS checks move to future platform work. The Linux package and audit satisfy the updated GL-032 acceptance criteria.
+- Next step — Start GL-033 and verify the Linux x86_64 AppImage and Flatpak for v1.0.
 
 ## Previous GL-031 Handoff
 
