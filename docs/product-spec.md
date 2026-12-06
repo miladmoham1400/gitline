@@ -149,7 +149,7 @@ Single `HostingProvider` interface with implementations in order: **GitHub, GitL
 
 JSON settings in the platform config dir, per-repo overrides, themes, keybindings, profiles. No cloud, no account.
 
-### 6.10 `core/health` (post-1.0 candidate)
+### 6.10 `core/health` (v1.0 local inspection)
 
 Large-file finder, secret scanner (regex plus entropy), gc/prune assistant, stale-branch finder.
 

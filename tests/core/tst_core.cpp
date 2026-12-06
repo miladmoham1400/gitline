@@ -11,11 +11,13 @@
 #include "hosting_provider.h"
 #include "hosting_transport.h"
 #include "repo_settings.h"
+#include "repository_health.h"
 #include "working_status.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QEventLoop>
 #include <QImage>
@@ -328,6 +330,96 @@ private slots:
         auto traversal = user;
         traversal.url.setPath(instance.path() + "/api/v4/../../../other/api/v4/user");
         QCOMPARE(serve(transport, traversal).status, 0);
+    }
+
+    void inspectsRepositoryHealthWithoutPersistingSecrets()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = directory.path();
+        const auto write = [&](const QString &path, const QByteArray &contents) {
+            QFile file(directory.filePath(path));
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(contents) == contents.size();
+        };
+        const QByteArray regexSample = "glpat-FixtureOnly0123456789_abcdef";
+        const QByteArray entropySample = "9Jk4Mz7Rv2Ns5Qp3Tx6Wb8";
+        const QByteArray dirtySample = "v9T2zM5q5R7jH4k0DcF8C";
+        QVERIFY(fixtureGit(root, {"init", "-b", "main"}));
+        QVERIFY(write("public.txt", "password = aaaaaaaaaaaaaaaaaaaa\nchecksum = 49e408b3208bc3093757a1c2db938d3590f3f412\n"));
+        QVERIFY(fixtureGit(root, {"add", "public.txt"}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "Base"}, nullptr, 1600000000));
+        QVERIFY(fixtureGit(root, {"branch", "old-topic"}));
+        QVERIFY(write("committed.txt", "provider token: " + regexSample + "\n"));
+        QVERIFY(write("dirty.txt", "ordinary value\n"));
+        QFile large(directory.filePath("archive.bin"));
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        QVERIFY(large.resize(10 * 1024 * 1024));
+        large.close();
+        QVERIFY(fixtureGit(root, {"add", "."}));
+        QVERIFY(fixtureGit(root, {"commit", "-m", "New files"}));
+        QVERIFY(fixtureGit(root, {"branch", "recent-topic"}));
+        QVERIFY(write("staged.txt", "api_key = " + entropySample + "\n"));
+        QVERIFY(fixtureGit(root, {"add", "staged.txt"}));
+        QVERIFY(write("dirty.txt", "password = " + dirtySample + "\n"));
+        QVERIFY(write("untracked.txt", "secret = " + entropySample + "\n"));
+        QByteArray before, after;
+        QVERIFY(fixtureGit(root, {"--no-optional-locks", "status", "--porcelain"}, &before));
+
+        const auto target = WriteTarget::fromPaths(root, directory.filePath(".git"), directory.filePath(".git"));
+        const auto report = readRepositoryHealth(target);
+        QCOMPARE(report.value("state").toString(), QString("ready"));
+        const auto findings = report.value("secrets").toList();
+        QCOMPARE(findings.size(), 3);
+        QMap<QString, QString> rules;
+        for (const auto &finding : findings) {
+            const auto row = finding.toMap();
+            QCOMPARE(row.value("line").toInt(), 1);
+            rules[row.value("source").toString()] = row.value("rule").toString();
+        }
+        QCOMPARE(rules.value("HEAD"), QString("provider-token"));
+        QCOMPARE(rules.value("Index"), QString("high-entropy-assignment"));
+        QCOMPARE(rules.value("Worktree"), QString("high-entropy-assignment"));
+        const auto sizes = report.value("large").toList();
+        QCOMPARE(sizes.size(), 1);
+        QCOMPARE(sizes.first().toMap().value("path").toString(), QString("archive.bin"));
+        const auto branches = report.value("branches").toList();
+        QCOMPARE(branches.size(), 1);
+        QCOMPARE(branches.first().toMap().value("name").toString(), QString("old-topic"));
+        QVERIFY(report.value("storage").toMap().value("loose").toInt() > 0);
+        const auto serialized = QJsonDocument(QJsonObject::fromVariantMap(report)).toJson();
+        for (const auto &sample : {regexSample, entropySample, dirtySample})
+            QVERIFY(!serialized.contains(sample));
+
+        const auto inventory = [](const QString &parent) {
+            QMap<QString, QByteArray> files;
+            QDirIterator iterator(parent, QDir::Files | QDir::Hidden | QDir::NoSymLinks, QDirIterator::Subdirectories);
+            while (iterator.hasNext()) {
+                QFile file(iterator.next());
+                if (file.open(QIODevice::ReadOnly)) {
+                    QCryptographicHash hash(QCryptographicHash::Sha256);
+                    hash.addData(&file);
+                    files.insert(QDir(parent).relativeFilePath(file.fileName()), hash.result());
+                }
+            }
+            return files;
+        };
+        AppViewModel view;
+        view.initialize({root}, QStandardPaths::findExecutable("git"));
+        QTRY_COMPARE(view.repositoryState(), QString("repository"));
+        const auto configPath = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+        const auto gitInventory = inventory(directory.filePath(".git"));
+        const auto configInventory = inventory(configPath);
+        view.scanRepositoryHealth();
+        QCOMPARE(view.repositoryHealth().value("state").toString(), QString("loading"));
+        QTRY_COMPARE(view.repositoryHealth().value("state").toString(), QString("ready"));
+        QCOMPARE(view.repositoryHealth(), report);
+        QCOMPARE(inventory(directory.filePath(".git")), gitInventory);
+        QCOMPARE(inventory(configPath), configInventory);
+        QVERIFY(fixtureGit(root, {"--no-optional-locks", "status", "--porcelain"}, &after));
+        QCOMPARE(after, before);
+        QVERIFY(!QFileInfo::exists(directory.filePath("health.json")));
+        QVERIFY(!QFileInfo::exists(directory.filePath(".git/health.json")));
     }
 
     void linksPinnedLibgit2()

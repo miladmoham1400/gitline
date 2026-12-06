@@ -26,3 +26,4 @@ This map uses the original [product and technical spec](product-spec.md). Task s
 - **Estimates and competitive positioning.** The source's part-time dates are estimates. GL-032 uses concrete demos of three differentiators as release evidence.
 
 - **Milestone publication timing.** GL-017 and GL-024 deliver verified Linux candidates. GL-034 builds and verifies the corresponding Windows packages and publishes both complete milestones after feature development and before the v1.0 release.
+- **Repository maintenance.** GL-031 covers local health inspection and maintenance planning in v1.0. [GL-036](tasks.md#gl-036) defines separate execution and recovery requirements after v1.0.

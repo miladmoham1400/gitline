@@ -261,7 +261,7 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-030](#gl-030)
 - Scope — Find large files, detect secrets locally using regex and entropy checks, find stale branches, and assist with gc and prune planning in the selected release.
-- Acceptance — Test positive and negative fixtures and verify that secrets stay out of persisted output. Define separate scope and acceptance criteria before adding gc or prune execution.
+- Acceptance — Test positive and negative fixtures and verify that secrets stay out of persisted output. Keep gc and prune execution in [GL-036](#gl-036).
 
 ## M9 · Quality and v1.0
 
@@ -306,6 +306,15 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Prerequisite — [GL-027](#gl-027)
 - Scope — Generate commit messages from staged diffs, explain commits, draft PR descriptions, suggest commit splits, and provide conflict guidance.
 - Acceptance — Test with a local model while offline. Apply suggestions in the UI only after user acceptance. Cover errors, cancellation, and large payloads. If a later task introduces AI-powered review comments, generation and publication must be separate operations. Test that publication to GitHub or any other remote requires explicit user approval for the comment and that generation, retries, or background processing cannot publish it automatically.
+
+### GL-036
+
+**Execute reviewed repository maintenance**
+
+- Prerequisites — [GL-031](#gl-031) and a published v1.0 release.
+- Scope — Implement separately confirmed local repack, garbage collection, and pruning through the protected Git write queue. Define minimum object and reflog retention and check linked worktrees and concurrent writers before execution.
+- Acceptance — Verify on isolated repositories that reachable objects and protected history survive. Require explicit review of what can be removed and a verified backup before irreversible pruning. Cover cancellation, operation conflicts, and failure recovery.
+
 
 ## After v1.1
 
