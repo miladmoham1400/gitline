@@ -213,3 +213,32 @@ jobs:
             build/package/localgit-x86_64.AppImage
             build/package/size-report.txt
           if-no-files-found: error
+
+      - name: Build and verify the Linux Flatpak candidate
+        if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
+        run: |
+          sudo apt-get install -y flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes --no-related flathub \
+            org.freedesktop.Platform/x86_64/25.08 org.freedesktop.Sdk/x86_64/25.08
+          mkdir -p build/flatpak-deps
+          curl --fail --location --retry 3 https://www.kernel.org/pub/software/scm/git/git-2.54.0.tar.xz \
+            -o build/flatpak-deps/git-2.54.0.tar.xz
+          flatpak run --user --filesystem="$PWD" --command=bash org.freedesktop.Sdk//25.08 \
+            "$PWD/tools/build-flatpak-git.sh" "$PWD/build/flatpak-deps/git-2.54.0.tar.xz" "$PWD/build/flatpak-deps/git"
+          tools/package-flatpak.sh build/package/localgit.AppDir build/flatpak-deps/git/app build/package
+          flatpak install --user --noninteractive --assumeyes --bundle build/package/localgit-1.0.0-linux-x86_64.flatpak
+          tests/smoke-linux-flatpak.sh
+          cat build/package/flatpak-size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          flatpak info --user --show-size io.github.miladmoham1400.localgit >> "$GITHUB_STEP_SUMMARY"
+          flatpak info --user org.freedesktop.Platform//25.08 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store verified Flatpak candidate
+        if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: localgit-linux-flatpak-candidate
+          path: |
+            build/package/localgit-1.0.0-linux-x86_64.flatpak
+            build/package/flatpak-size-report.txt
+          if-no-files-found: error
