@@ -6,7 +6,7 @@ Planning last updated on 2026-12-06.
 - Active task — [GL-033](docs/tasks.md#gl-033)
 - Current owner — Milad
 - Working branch — codex/gl-033
-- Next step — Resume GL-033 on this branch. Confirm public availability of localgit and complete Flatpak runtime smoke and source distribution review before publishing.
+- Next step — Review the Linux validation run, finish the corresponding-source inventory and release bug bash, and publish once the GL-033 acceptance criteria pass.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -48,7 +48,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-031](docs/tasks.md#gl-031) | DONE |
 | [GL-032](docs/tasks.md#gl-032) | DONE |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
-| [GL-033](docs/tasks.md#gl-033) | BLOCKED |
+| [GL-033](docs/tasks.md#gl-033) | IN_PROGRESS |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | TODO |
 
@@ -57,8 +57,9 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 - Date / owner / task / branch — 2026-12-06 / Milad / GL-033 / codex/gl-033
 - Completed — Prepared Linux v1.0 candidate code at `3f3e413`, the plain release link, Flatpak build and export scripts, both local packages, and SHA-256 checksums. Milad selected localgit. The rebuilt packages and checksums are in `build/gl033/localgit/artifacts/`. See the [candidate report](docs/release-v1.0.md).
 - Verified — 54 Core and 58 Qt Quick passes, the self-hosted GitLab TLS fixture, and AppImage smoke on SDK-free Ubuntu 24.04 with Git 2.43.0. The packaged X11 walkthrough staged a hunk, committed it, and restored the prior history. The 12,000- and 1,200,000-commit fixtures met the performance budgets. The working-tree refresh fixture peaked at 4 ms of execution time. AppImage download is 23,566,840 bytes. The 19,923,064-byte Flatpak imported in an isolated installation and its metadata and notices were inspected.
-- Blocker — The public-name lookup and GitHub fetch failed due to network connectivity. The Freedesktop Platform 25.08 download remains incomplete. The renamed Flatpak imported successfully with the new ID, and the renamed AppImage passed repository smoke. Flatpak application execution and public distribution remain pending.
-- Next step — When connectivity is restored, push the branch, check public availability of localgit, and complete Flatpak runtime smoke and source distribution review before tagging and publishing.
+- Publication preparation — Milad approved public visibility for the existing GitHub repository and its full history. Unauthenticated access has been verified. The public-name review found adjacent projects with the same name and no visual desktop Git client in the searches recorded in the candidate report.
+- In progress — [Linux release validation run](https://github.com/miladmoham1400/gitline/actions/runs/47674014573) includes a pinned Linux v6.12 benchmark and a Flatpak build and smoke test against Freedesktop Platform 25.08. The local runtime download remains a fallback. Git, libgit2, QtKeychain, and AppImage runtime source archives are staged locally for review.
+- Next step — Check the Linux job results and collect the verified artifacts. Complete the corresponding-source inventory, sandbox bug bash, and release checks before tagging and publishing.
 
 ## Previous GL-032 Handoff
 
