@@ -61,12 +61,13 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: qsTr("Commit history")
+                    Layout.minimumWidth: 0
                     color: theme.text
                     font.pixelSize: 20
                     font.bold: true
                 }
                 Text {
-                    Layout.maximumWidth: Math.floor(history.width * (history.wide && history.selectedCommit ? 0.36 : 0.63))
+                    Layout.maximumWidth: Math.floor(history.width * (history.wide && history.selectedCommit ? 0.26 : 0.38))
                     text: history.headSummary
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
@@ -148,12 +149,15 @@ Item {
                 Layout.fillHeight: true
                 color: theme.surface
                 radius: theme.radius
-                border.color: commits.activeFocus ? theme.accent : theme.line
+                border.color: commits.activeFocus ? theme.focus : theme.line
+                border.width: commits.activeFocus ? 2 : 1
                 clip: true
 
                 ListView {
                     id: commits
                     objectName: "historyCommitList"
+                    Accessible.role: Accessible.List
+                    Accessible.name: qsTr("Commit history")
                     anchors.fill: parent
                     anchors.margins: 1
                     clip: true
@@ -191,7 +195,10 @@ Item {
                         height: history.searchActive && model.ancestry && model.ancestry.length ? 58 : 44
                         color: index === history.selectedRow ? theme.raised : index % 2 === 0 ? theme.surface : theme.canvas
                         Accessible.role: Accessible.ListItem
-                        Accessible.name: model.summary
+                        Accessible.name: model.summary || qsTr("Commit without a message")
+                        Accessible.selectable: true
+                        Accessible.selected: index === history.selectedRow
+                        Accessible.onPressAction: { commits.forceActiveFocus(); history.selectRow(index) }
 
                         GraphLanes {
                             width: history.graphWidth

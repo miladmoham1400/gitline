@@ -3,7 +3,9 @@
 #include "graph_lane_item.h"
 #include "history_models.h"
 
+#include <QAccessible>
 #include <QDir>
+#include <QVariantMap>
 #include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
@@ -18,6 +20,18 @@ class Setup : public QObject
     Q_OBJECT
 
 public:
+    Q_INVOKABLE QVariantMap accessibleInfo(QObject *item) const
+    {
+        auto *interface = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
+        if (!interface || !interface->isValid())
+            return {};
+        const auto state = interface->state();
+        return {{"name", interface->text(QAccessible::Name)}, {"role", int(interface->role())},
+                {"selected", bool(state.selected)}, {"protected", bool(state.passwordEdit)},
+                {"editable", interface->role() == QAccessible::EditableText},
+                {"hasPress", interface->actionInterface() && interface->actionInterface()->actionNames().contains(QAccessibleActionInterface::pressAction())}};
+    }
+
     Q_INVOKABLE bool writeWorking(const QString &contents) { return write("[file].txt", contents.toUtf8()); }
     Q_INVOKABLE QString workingText() const
     {

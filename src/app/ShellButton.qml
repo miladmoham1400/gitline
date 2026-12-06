@@ -13,14 +13,17 @@ Rectangle {
     radius: theme.radius
     opacity: enabled ? 1 : 0.65
     color: selected || pointer.containsMouse ? theme.accentFill : theme.raised
-    border.color: activeFocus ? theme.accent : theme.line
+    border.color: activeFocus ? theme.focus : theme.line
+    border.width: activeFocus ? 2 : 1
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: label
-    Accessible.onPressAction: button.triggered()
+    Accessible.selected: selected
+    Accessible.onPressAction: if (button.enabled) button.triggered()
 
     Text {
         id: caption
+        Accessible.ignored: true
         anchors.centerIn: parent
         width: button.elideLabel ? Math.max(0, button.width - 16) : implicitWidth
         elide: button.elideLabel ? Text.ElideRight : Text.ElideNone
@@ -45,4 +48,5 @@ Rectangle {
 
     Keys.onSpacePressed: triggered()
     Keys.onReturnPressed: triggered()
+    Keys.onEnterPressed: triggered()
 }

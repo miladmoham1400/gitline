@@ -15,7 +15,7 @@ Window {
     readonly property alias displayedHead: shell.displayedHead
     readonly property alias gitUnavailableShown: shell.gitUnavailableShown
     property alias designPreview: shell.designPreview
-    property alias lightTheme: shell.light
+    property alias lightTheme: shell.forceLight
     property alias activeTab: shell.activeTab
 
     Workspace {

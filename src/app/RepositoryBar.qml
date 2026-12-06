@@ -41,7 +41,8 @@ Rectangle {
                 Layout.preferredHeight: 34
                 radius: theme.radius
                 color: theme.canvas
-                border.color: pathInput.activeFocus ? theme.accent : theme.line
+                border.color: pathInput.activeFocus ? theme.focus : theme.line
+                border.width: pathInput.activeFocus ? 2 : 1
 
                 TextInput {
                     id: pathInput
@@ -57,11 +58,14 @@ Rectangle {
                     font.pixelSize: theme.body
                     activeFocusOnTab: true
                     selectByMouse: true
+                    Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Repository path")
+                    Accessible.description: qsTr("Enter the folder path, then press Enter.")
                     onAccepted: bar.submit()
                 }
 
                 Text {
+                    Accessible.ignored: true
                     anchors.fill: pathInput
                     verticalAlignment: Text.AlignVCenter
                     visible: pathInput.length === 0
@@ -97,6 +101,8 @@ Rectangle {
             spacing: 8
             boundsBehavior: Flickable.StopAtBounds
             clip: true
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: qsTr("Open repositories")
             keyNavigationEnabled: false
             model: bar.tabs
             currentIndex: {
@@ -117,6 +123,7 @@ Rectangle {
                 ShellButton {
                     theme: bar.theme
                     label: modelData.title.length > 26 ? modelData.title.slice(0, 25) + "…" : modelData.title
+                    Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.path
                     selected: modelData.id === bar.activeId
                     onActiveFocusChanged: if (activeFocus) tabsView.positionViewAtIndex(index, ListView.Contain)

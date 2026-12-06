@@ -57,7 +57,8 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
                 color: theme.canvas
-                border.color: query.activeFocus ? theme.accent : theme.line
+                border.color: query.activeFocus ? theme.focus : theme.line
+                border.width: query.activeFocus ? 2 : 1
                 radius: theme.radius
                 TextInput {
                     id: query
@@ -88,6 +89,8 @@ FocusScope {
             ListView {
                 id: results
                 objectName: "paletteResults"
+                Accessible.role: Accessible.List
+                Accessible.name: qsTr("Matching commands")
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(8, count) * 34
                 clip: true
@@ -101,6 +104,8 @@ FocusScope {
                     radius: theme.radius
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.title
+                    Accessible.selectable: true
+                    Accessible.selected: index === results.currentIndex
                     Accessible.onPressAction: palette.choose(index)
                     RowLayout {
                         anchors.fill: parent

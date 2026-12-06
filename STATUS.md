@@ -6,8 +6,8 @@ Planning last updated on 2026-12-06.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start [GL-032](docs/tasks.md#gl-032) on a fresh branch from updated main.
-- Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
+- Next step — Start [GL-033](docs/tasks.md#gl-033) for the Linux v1.0 release from updated main.
+- Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
 
@@ -46,13 +46,21 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | DONE |
 | [GL-031](docs/tasks.md#gl-031) | DONE |
-| [GL-032](docs/tasks.md#gl-032) | TODO |
+| [GL-032](docs/tasks.md#gl-032) | DONE |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-06 / Milad / GL-032 / codex/gl-032
+- Completed — Improved onboarding and error recovery, keyboard focus, accessible roles and actions, native scaling, and compact history layout. Added the README demo, contributor architecture summary, user guide, and six screenshots in the [accessibility audit](docs/accessibility-audit.md).
+- Verified — Linux Release build, 54 passing Core checks, 58 passing Qt Quick checks, 200% accessibility checks, application and repository smoke. Linux AT-SPI exposed initial path focus, a heading, the invalid-path alert, command search focus, and focus restoration after Escape. The AppImage staged a hunk, committed it, and exposed a verified recovery snapshot in a clean Ubuntu 24.04 X11 session. AppImage download is 23,566,840 bytes.
+- Scope decision — Milad approved Linux-only delivery for the current phase. Native Windows and macOS checks move to future platform work. The Linux package and audit satisfy the updated GL-032 acceptance criteria.
+- Next step — Start GL-033 and verify the Linux x86_64 AppImage and Flatpak for v1.0.
+
+## Previous GL-031 Handoff
 
 - Date / owner / task / branch — 2026-12-06 / Milad / GL-031 / codex/gl-031
 - Completed — Added an explicit local scan in **Repository tools → Health** for large files, possible secrets, and stale local branches. The maintenance panel inventories objects and packs and supports retention and backup planning. Inspection is read-only. [GL-036](docs/tasks.md#gl-036) defines separate requirements for maintenance execution. See the [repository health workflow](docs/repository-health.md) for coverage and limits.

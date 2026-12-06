@@ -271,23 +271,24 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 
 - Prerequisite — [GL-031](#gl-031)
 - Scope — Review onboarding, keyboard navigation and focus, screen readers, contrast, HiDPI, and empty and error states.
-- Acceptance — Verify main flows on target platforms and record findings and screenshots. Update README with a demo GIF highlighting at least three differentiators. Add a short user guide and CONTRIBUTING with an architecture summary.
+- Acceptance — Verify main flows, keyboard navigation, the native accessibility tree, and scaling on Linux x86_64. Record findings and screenshots. Update README with a demo GIF highlighting at least three differentiators. Add a short user guide and CONTRIBUTING with an architecture summary.
 
 ### GL-034
 
 **Verify Windows milestone packages and publish v0.1 and v0.5**
 
 - Prerequisites — [GL-017](#gl-017), [GL-024](#gl-024), and [GL-032](#gl-032)
-- Scope — At the end of feature development, build Windows x64 NSIS and portable ZIP packages for the recorded v0.1 and v0.5 candidate revisions. Use the corresponding verified Linux AppImage for each milestone.
+- Scheduling — Deferred until Windows delivery resumes. GL-033 proceeds independently.
+- Scope — When Windows delivery resumes, build Windows x64 NSIS and portable ZIP packages for the recorded v0.1 and v0.5 candidate revisions. Use the corresponding verified Linux AppImage for each milestone.
 - Acceptance — For each milestone, install the NSIS package and extract the ZIP on clean Windows x64 without development SDKs. Launch both forms, verify repository opening, and confirm uninstall preserves unrelated files. Record hashes, download and installed or extracted sizes, and runtime notices. Compare both milestones against the packaging budgets and document the size changes. Review naming and distribution requirements before public distribution. Tag and publish each complete milestone with its verified artifacts, notes, and checksum manifest.
 
 ### GL-033
 
 **Build and publish v1.0**
 
-- Prerequisite — [GL-034](#gl-034)
-- Scope — Produce a Windows x64 NSIS installer and portable ZIP, a signed and notarized macOS x86_64 DMG for Apple Silicon with Rosetta 2, and Linux x86_64 AppImage and Flatpak. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release. Record Windows installer tooling at packaging time.
-- Acceptance — Smoke-test the actual packages on clean machines, including the macOS DMG on Apple Silicon with Rosetta 2, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
+- Prerequisite — [GL-032](#gl-032)
+- Scope — Produce Linux x86_64 AppImage and Flatpak packages. Before public distribution, review name availability and verify the actual packages include required third-party notices and meet the selected Qt and libgit2 distribution terms. Show version availability through a plain release link. Keep a background updater out of the v1 release.
+- Acceptance — Smoke-test both packages on clean Linux installations, verify package size and performance budgets, and record hashes and versions. Run the release bug bash and verify the feature and performance criteria. Publish and publicly announce the tagged v1.0 after all acceptance criteria pass.
 
 ## After v1.0
 
