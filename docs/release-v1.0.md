@@ -1,6 +1,6 @@
 # Linux v1.0 Candidate
 
-The release target is Linux x86_64. This candidate uses the working name GitLane. A different visual Git client already uses GitLane publicly. Milad chose a new public name and deferred selecting it. Pick the name and review public uses again before rebuilding and making a public release. [Existing GitLane project](https://github.com/Siomkin/GitLane)
+The release target is Linux x86_64. The candidate packaging source is commit `3f3e413`. This candidate uses the working name GitLane. A different visual Git client already uses GitLane publicly. Milad chose a new public name and deferred selecting it. Pick the name and review public uses again before rebuilding and making a public release. [Existing GitLane project](https://github.com/Siomkin/GitLane)
 
 ## Local artifacts
 
@@ -13,7 +13,7 @@ Artifacts and the checksum manifest are under `build/gl033/artifacts/`. The bina
 
 The AppImage passed startup and repository smoke. The Ubuntu 24.04 X11 walkthrough used Git 2.43.0 and verified opening a repository, selecting a hunk, staging it, committing it, reviewing a verified recovery snapshot, and restoring the prior history with the staged change intact. Core reported 54 passing checks and Qt Quick reported 58. The separate GitLab HTTPS fixture exercised trusted and rejected certificates. The footer opens the existing releases page when selected.
 
-A clean Flatpak import verified metadata, the bundled Git executable, and the notice files. Complete application smoke inside the declared runtime before approving the Flatpak size baseline. The Flathub runtime install timed out while fetching a static delta, and a direct object retry returned HTTP 403. The locally exported Git executable was compiled on the build host. Rebuild Git in the target SDK and rerun sandbox checks for the public candidate.
+A clean Flatpak import verified metadata, the bundled Git executable, and the notice files. Complete application smoke inside the declared runtime before approving the Flatpak size baseline. The Flathub runtime install timed out while fetching a static delta, a direct object retry returned HTTP 403, and a 190-second retry without static deltas reached its time limit. Its partial cache remains under `build/gl033/flatpak-user/`. The locally exported Git executable was compiled on the build host. Rebuild Git in the target SDK and rerun sandbox checks for the public candidate.
 
 ## Performance
 

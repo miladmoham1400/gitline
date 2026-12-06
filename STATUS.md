@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-06.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — Unassigned
-- Working branch — main
-- Next step — Start [GL-033](docs/tasks.md#gl-033) for the Linux v1.0 release from updated main.
+- Active task — [GL-033](docs/tasks.md#gl-033)
+- Current owner — Milad
+- Working branch — codex/gl-033
+- Next step — Resume GL-033 after Milad selects the public name. Complete the Flatpak runtime smoke and source distribution review before publishing.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -48,11 +48,19 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-031](docs/tasks.md#gl-031) | DONE |
 | [GL-032](docs/tasks.md#gl-032) | DONE |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
-| [GL-033](docs/tasks.md#gl-033) | TODO |
+| [GL-033](docs/tasks.md#gl-033) | BLOCKED |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-06 / Milad / GL-033 / codex/gl-033
+- Completed — Prepared Linux v1.0 candidate code at `3f3e413`, the plain release link, Flatpak build and export scripts, both local packages, and SHA-256 checksums. Artifacts remain in `build/gl033/artifacts/`. See the [candidate report](docs/release-v1.0.md).
+- Verified — 54 Core and 58 Qt Quick passes, the self-hosted GitLab TLS fixture, and AppImage smoke on SDK-free Ubuntu 24.04 with Git 2.43.0. The packaged X11 walkthrough staged a hunk, committed it, and restored the prior history. The 12,000- and 1,200,000-commit fixtures met the performance budgets. The working-tree refresh fixture peaked at 4 ms of execution time. AppImage download is 23,566,840 bytes. The 19,920,744-byte Flatpak imported in an isolated installation and its metadata and notices were inspected.
+- Blocker — Milad deferred choosing the replacement public name after a Git client with the same name was found. The declared Freedesktop Platform 25.08 runtime download failed, so Flatpak application execution remains unverified. No tag or public release was created.
+- Next step — Review the selected name and apply it to public identifiers. Finish the Flatpak runtime installation and clean-machine smoke, rebuild Git inside the target SDK, and complete the source-distribution and package checks. Then finalize GL-033 and publish the approved Linux release.
+
+## Previous GL-032 Handoff
 
 - Date / owner / task / branch — 2026-12-06 / Milad / GL-032 / codex/gl-032
 - Completed — Improved onboarding and error recovery, keyboard focus, accessible roles and actions, native scaling, and compact history layout. Added the README demo, contributor architecture summary, user guide, and six screenshots in the [accessibility audit](docs/accessibility-audit.md).
