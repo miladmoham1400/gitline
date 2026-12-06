@@ -1,4 +1,5 @@
 #include "app_view_model.h"
+#include "repository_health.h"
 
 #include "file_investigation.h"
 #include "productivity_settings.h"
@@ -249,6 +250,9 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
 
 AppViewModel::~AppViewModel()
 {
+    for (const auto &session : sessions_)
+        if (session.healthCancellation)
+            session.healthCancellation->store(true, std::memory_order_relaxed);
     workerThread_.requestInterruption();
     // Drain queued preference writes. Interrupted workers skip unopened repositories.
     QMetaObject::invokeMethod(worker_, [] {}, Qt::BlockingQueuedConnection);
@@ -329,6 +333,7 @@ void AppViewModel::openRepository(const QString &path)
     emit productivityChanged();
     emit fileInvestigationChanged();
     emit repositoryToolsChanged();
+    emit repositoryHealthChanged();
     emit rebaseChanged();
     emit rebasePredictionChanged();
     emit splitChanged();
@@ -404,6 +409,7 @@ void AppViewModel::activateRepository(int id)
     emit productivityChanged();
     emit fileInvestigationChanged();
     emit repositoryToolsChanged();
+    emit repositoryHealthChanged();
     emit rebaseChanged();
     emit rebasePredictionChanged();
     emit splitChanged();
@@ -427,6 +433,8 @@ void AppViewModel::closeRepository(int id)
         return;
 
     refresh_.remove(id);
+    if (session->healthCancellation)
+        session->healthCancellation->store(true, std::memory_order_relaxed);
     ++*session->detailGeneration;
     const auto next = sessions_.erase(session);
     const bool active = id == activeId_;
@@ -442,6 +450,7 @@ void AppViewModel::closeRepository(int id)
         emit productivityChanged();
         emit fileInvestigationChanged();
         emit repositoryToolsChanged();
+        emit repositoryHealthChanged();
         emit rebaseChanged();
         emit rebasePredictionChanged();
         emit splitChanged();
@@ -1670,6 +1679,37 @@ QVariantMap AppViewModel::repositoryTools() const
             remotes << QString::fromStdString(name);
     result["remotes"] = remotes;
     return result;
+}
+
+QVariantMap AppViewModel::repositoryHealth() const
+{
+    const auto *session = activeSession();
+    return session ? session->health : QVariantMap{};
+}
+
+void AppViewModel::scanRepositoryHealth()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->snapshot || session->writeTarget.directory.isEmpty() ||
+        session->healthCancellation)
+        return;
+    const auto id = session->id;
+    const auto cancelled = std::make_shared<std::atomic_bool>(false);
+    session->healthCancellation = cancelled;
+    session->health = {{"state", "loading"}};
+    emit repositoryHealthChanged();
+    QMetaObject::invokeMethod(worker_, [this, target = session->writeTarget, id, cancelled] {
+        const auto data = readRepositoryHealth(target, cancelled.get());
+        QMetaObject::invokeMethod(this, [this, data, id, cancelled] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->healthCancellation != cancelled)
+                return;
+            session->healthCancellation.reset();
+            session->health = data;
+            if (id == activeId_)
+                emit repositoryHealthChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 void AppViewModel::refreshRepositoryTools()

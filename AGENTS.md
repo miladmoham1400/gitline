@@ -89,6 +89,7 @@ Use the [conflict editor workflow](docs/conflict-editor.md) for staging resoluti
 Use the [rebase workflow](docs/rebase.md) for standard and interactive rebase, conflict continuation, and recovery.
 Use the [Recovery workflow and action coverage](docs/recovery.md) when recovering an interrupted operation or adding a destructive action.
 Use the [repository tools workflow](docs/repository-tools.md) for stash, worktrees, submodules, sparse checkout, and Git LFS.
+Use the [repository health workflow](docs/repository-health.md) for local scans and maintenance planning.
 Use the [productivity workflow](docs/productivity.md) for the command palette, profiles, Git Flow, and file inspection.
 Use the [v0.5 Linux release notes](docs/release-v0.5.md) for the tested source revision, checksum, release gate, and package measurements.
 Use the [branch and tag workflow](docs/refs.md) to verify ref management and recovery.

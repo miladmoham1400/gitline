@@ -73,6 +73,7 @@ class AppViewModel final : public QObject
     Q_PROPERTY(QVariantMap fileInvestigation READ fileInvestigation NOTIFY fileInvestigationChanged)
     Q_PROPERTY(QString currentFilePath READ currentFilePath NOTIFY commandsChanged)
     Q_PROPERTY(QVariantMap repositoryTools READ repositoryTools NOTIFY repositoryToolsChanged)
+    Q_PROPERTY(QVariantMap repositoryHealth READ repositoryHealth NOTIFY repositoryHealthChanged)
     Q_PROPERTY(QVariantList recoveryRows READ recoveryRows NOTIFY recoveryChanged)
     Q_PROPERTY(QVariantMap recoveryReview READ recoveryReview NOTIFY recoveryChanged)
     Q_PROPERTY(QString recoveryFeedback READ recoveryFeedback NOTIFY recoveryChanged)
@@ -121,6 +122,8 @@ public:
     Q_INVOKABLE QVariantMap previewFlow(const QString &mode, const QString &type, const QString &name) const;
     Q_INVOKABLE void executeFlow(const QVariantMap &preview);
     Q_INVOKABLE void refreshRepositoryTools();
+    Q_INVOKABLE void scanRepositoryHealth();
+    QVariantMap repositoryHealth() const;
     Q_INVOKABLE void runRepositoryAction(const QString &action, const QString &value = {},
                                         const QString &option = {}, bool flag = false);
     QVariantMap repositoryTools() const;
@@ -245,6 +248,7 @@ signals:
     void openProductivityView(const QString &id);
     void conflictChanged();
     void repositoryToolsChanged();
+    void repositoryHealthChanged();
     void recoveryChanged();
     void rebaseChanged();
     void splitChanged();

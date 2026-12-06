@@ -23,6 +23,7 @@
         <file>SplitPlanner.qml</file>
         <file>RecoveryPanel.qml</file>
         <file>RepositoryTools.qml</file>
+        <file>RepositoryHealth.qml</file>
         <file>ToolField.qml</file>
         <file>ToolList.qml</file>
         <file>CommandPalette.qml</file>

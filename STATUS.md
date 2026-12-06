@@ -6,7 +6,7 @@ Planning last updated on 2026-12-06.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start [GL-031](docs/tasks.md#gl-031) on a fresh branch from updated main.
+- Next step — Start [GL-032](docs/tasks.md#gl-032) on a fresh branch from updated main.
 - Deferred release work — [GL-034](docs/tasks.md#gl-034) owns Windows milestone package verification and publication.
 
 ## Task Status
@@ -45,13 +45,22 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-028](docs/tasks.md#gl-028) | TODO |
 | [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | DONE |
-| [GL-031](docs/tasks.md#gl-031) | TODO |
+| [GL-031](docs/tasks.md#gl-031) | DONE |
 | [GL-032](docs/tasks.md#gl-032) | TODO |
 | [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | TODO |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
+| [GL-036](docs/tasks.md#gl-036) | TODO |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-06 / Milad / GL-031 / codex/gl-031
+- Completed — Added an explicit local scan in **Repository tools → Health** for large files, possible secrets, and stale local branches. The maintenance panel inventories objects and packs and supports retention and backup planning. Inspection is read-only. [GL-036](docs/tasks.md#gl-036) defines separate requirements for maintenance execution. See the [repository health workflow](docs/repository-health.md) for coverage and limits.
+- Verified — Linux Release build, 54 passing Core checks, 54 passing Qt Quick checks, and application and repository smoke. The health fixture covered committed, staged, and working-copy findings, negative examples, and old and recent branches. Result data excluded the synthetic secret values. Repository metadata and application configuration file inventories were unchanged. The focused health fixture also passed on Ubuntu 24.04 with Git 2.43.0.
+- Packaging — The AppImage passed startup and repository smoke on SDK-free Ubuntu 24.04. Download size is 23,566,840 bytes, up 20,480 bytes from GL-030. Extracted size is 62,268,674 bytes. Both remain below the release caps. The test artifact remains in `build/gl031/package/`. Windows and macOS were not verified locally.
+- Next step — Start GL-032 for UI and accessibility polish, release evidence, and contributor documentation.
+
+## Previous GL-030 Handoff
 
 - Date / owner / task / branch — 2026-12-06 / Milad / GL-030 / codex/gl-030
 - Completed — The [split planner](docs/history-operations.md#split-a-commit-by-file) partitions whole-file changes into two commits, previews descendant order, and uses the recovery-protected queue for a guarded branch move. The [autosquash planner](docs/history-operations.md#preview-autosquash) proposes order and actions for matching fixup and squash commits before applying them through interactive rebase.

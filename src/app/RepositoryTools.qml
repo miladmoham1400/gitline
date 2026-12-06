@@ -66,6 +66,7 @@ Rectangle {
             ShellButton {
                 theme: panel.theme
                 label: qsTr("Refresh")
+                visible: panel.page !== 5
                 enabled: !panel.features.loading
                 onTriggered: panel.controller.refreshRepositoryTools()
             }
@@ -80,7 +81,7 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
             Repeater {
-                model: [qsTr("Stash"), qsTr("Worktrees"), qsTr("Submodules"), qsTr("Sparse"), qsTr("LFS")]
+                model: [qsTr("Stash"), qsTr("Worktrees"), qsTr("Submodules"), qsTr("Sparse"), qsTr("LFS"), qsTr("Health")]
                 ShellButton {
                     objectName: "repositoryToolPage:" + index
                     theme: panel.theme
@@ -93,7 +94,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: !panel.features.git || !!panel.features.loading
+            visible: panel.page !== 5 && (!panel.features.git || !!panel.features.loading)
             color: theme.muted
             font.pixelSize: theme.small
             wrapMode: Text.Wrap
@@ -388,6 +389,13 @@ Rectangle {
                     text: qsTr("Fetch downloads objects to the LFS cache without replacing files in the worktree.")
                 }
                 Item { Layout.fillHeight: true }
+            }
+
+            RepositoryHealth {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                theme: panel.theme
+                controller: panel.controller
             }
         }
 

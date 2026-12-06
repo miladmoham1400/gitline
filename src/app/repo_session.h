@@ -27,6 +27,8 @@ struct RepoSession
     bool writingRepositoryTools = false;
     quint64 toolsRequest = 0;
     QVariantMap tools;
+    QVariantMap health;
+    std::shared_ptr<std::atomic_bool> healthCancellation;
     bool writingRecovery = false;
     quint64 recoveryListing = 0;
     quint64 recoveryInspection = 0;
