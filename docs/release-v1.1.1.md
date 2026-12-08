@@ -12,7 +12,13 @@ Verify the files with `sha256sum --check SHA256SUMS.linux`. See the [package bui
 
 ## Verification
 
-The opening regression tests cover both buttons, typed input, cancellation and keyboard focus, and paths containing spaces or non-ASCII text. For an installed-package check, upgrade the Debian package from v1.1.0 on clean Ubuntu 24.04 and open two repositories through the app controls. Repeat package and repository smoke with the exact AppImage and Flatpak downloads. The completed checks are recorded in [the project status](../STATUS.md).
+| Format | Download bytes | Extracted payload bytes |
+| --- | ---: | ---: |
+| Debian package | 17,423,616 | 62,437,599 |
+| AppImage | 23,636,472 | 62,436,781 |
+| Flatpak | 19,704,776 | 70,723,579 |
+
+The folder-picker regression tests and 66 Qt Quick tests passed. On isolated Ubuntu 24.04, the final Debian package upgraded from v1.1.0, opened two fixture repositories through the app controls, and passed the repository and removal smoke test. AppImage repository smoke passed in the same SDK-free environment. The Flatpak passed repository smoke with Freedesktop Platform 25.08.
 
 ## Corresponding source
 
