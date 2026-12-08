@@ -2,6 +2,7 @@ import QtQuick 2.14
 
 Shell {
     historyController: appViewModel
+    folderBrowserController: appViewModel
     light: appViewModel.productivityPreferences.theme === "light"
     backendVersion: appViewModel.backendVersion
     viewState: designPreview ? "ready" : appViewModel.repositoryState

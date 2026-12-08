@@ -6,6 +6,7 @@
         <file>AttentionPanel.qml</file>
         <file>Workspace.qml</file>
         <file>RepositoryBar.qml</file>
+        <file>RepositoryFolderPicker.qml</file>
         <file>RemotePanel.qml</file>
         <file>RepositorySidebar.qml</file>
         <file>ShellButton.qml</file>

@@ -336,6 +336,33 @@ private slots:
         QCOMPARE(serve(transport, traversal).status, 0);
     }
 
+    void opensRepositoryPathsFromTheFolderPicker()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto repo = directory.filePath(QString::fromUtf8("مخزن نمونه"));
+        QVERIFY(QDir().mkpath(repo));
+        QVERIFY(fixtureGit(repo, {"init", "-b", "main"}));
+
+        AppViewModel view;
+        view.browseRepositoryFolders(directory.path());
+        QTRY_VERIFY(!view.repositoryFolders().value("loading").toBool());
+        const auto entries = view.repositoryFolders().value("entries").toList();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().toMap().value("path").toString(), repo);
+
+        view.openRepository(QUrl::fromLocalFile(repo).toString(QUrl::FullyEncoded));
+        QTRY_COMPARE(view.repositoryState(), QString("unborn"));
+        QCOMPARE(QDir::cleanPath(view.repositoryPath()), QDir::cleanPath(repo));
+        view.openRepository("  " + repo + "  ");
+        QCOMPARE(view.repositoryTabs().size(), 1);
+
+        view.browseRepositoryFolders(directory.filePath("missing"));
+        QTRY_VERIFY(!view.repositoryFolders().value("loading").toBool());
+        QVERIFY(!view.repositoryFolders().value("error").toString().isEmpty());
+    }
+
     void preparesBoundedModelWorkflowsFromLocalGit()
     {
         using namespace gitlane;

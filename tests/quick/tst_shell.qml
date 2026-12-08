@@ -6,15 +6,27 @@ Item {
     width: 1280
     height: 800
 
+    QtObject {
+        id: browser
+        property var repositoryFolders: ({})
+        function browseRepositoryFolders(path) {
+            repositoryFolders = path
+                ? {path: path, entries: [], parent: "/workspace"}
+                : {path: "/workspace", entries: [{name:"مخزن نمونه", path:"/workspace/مخزن نمونه"}]}
+        }
+    }
+
     GitLane.Shell {
         id: shell
         width: 900
         height: 600
         backendVersion: "1.9.7"
+        folderBrowserController: browser
     }
 
     TestCase {
         name: "GitLaneShell"
+        when: windowShown
 
         function test_displaysAndUpdatesBackendVersion() {
             var label = findChild(shell, "backendLabel")
@@ -45,6 +57,41 @@ Item {
             compare(requestedPath, "/workspace/repo with spaces")
             compare(input.text, "")
             shell.repositoryOpenRequested.disconnect(receive)
+        }
+
+        function test_openButtonsBrowseAndSubmit() {
+            shell.viewState = "empty"
+            var input = findChild(shell, "repositoryPathInput")
+            input.text = ""
+            var selected = ""
+            function receive(path) { selected = path }
+            shell.repositoryOpenRequested.connect(receive)
+
+            mouseClick(findChild(shell, "focusRepositoryPath"))
+            var picker = findChild(shell, "repositoryFolderPicker")
+            verify(picker.visible)
+            var directory = findChild(picker, "repositoryFolder:مخزن نمونه")
+            tryVerify(function() { return !!directory })
+            mouseClick(directory)
+            mouseClick(findChild(picker, "openChosenRepositoryFolder"))
+            compare(selected, "/workspace/مخزن نمونه")
+            verify(!picker.visible)
+
+            var open = findChild(shell, "openRepositoryButton")
+            mouseClick(open)
+            verify(picker.visible)
+            var location = findChild(picker, "repositoryFolderLocation")
+            tryVerify(function() { return location.hasInputFocus })
+            keyClick(Qt.Key_Escape)
+            verify(!picker.visible)
+            tryVerify(function() { return input.activeFocus })
+
+            input.text = "/workspace/repo with spaces"
+            mouseClick(open)
+            compare(selected, "/workspace/repo with spaces")
+            verify(!picker.visible)
+            shell.repositoryOpenRequested.disconnect(receive)
+            shell.viewState = Qt.binding(function() { return shell.designPreview ? "ready" : "empty" })
         }
 
         function test_liveWorkingChangesStates() {

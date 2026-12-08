@@ -25,6 +25,7 @@ namespace core { struct GraphPage; }
 class AppViewModel final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QVariantMap repositoryFolders READ repositoryFolders NOTIFY repositoryFoldersChanged)
     Q_PROPERTY(QObject *modelConnectivity READ modelConnectivity CONSTANT)
     Q_PROPERTY(QVariantMap modelWorkflow READ modelWorkflow NOTIFY modelWorkflowChanged)
     Q_PROPERTY(QObject *hosting READ hosting CONSTANT)
@@ -101,6 +102,8 @@ public:
 
     void initialize(const QStringList &repositoryPaths, const QString &gitOverride);
     Q_INVOKABLE void openRepository(const QString &path);
+    Q_INVOKABLE void browseRepositoryFolders(const QString &path);
+    QVariantMap repositoryFolders() const { return repositoryFolders_; }
     Q_INVOKABLE void activateRepository(int id);
     Q_INVOKABLE void closeRepository(int id);
     Q_INVOKABLE void toggleSidebar();
@@ -248,6 +251,7 @@ public:
     QObject *modelConnectivity() { return &modelConnectivity_; }
 
 signals:
+    void repositoryFoldersChanged();
     void modelWorkflowChanged();
     void writeStateChanged(quint64 id, gitlane::WriteState state);
     void writeProgressChanged(quint64 id, int percent);
@@ -282,6 +286,8 @@ private:
     HostingViewModel hosting_;
     HostingViewModel gitLabHosting_{nullptr, true};
     ModelConnectivity modelConnectivity_;
+    QVariantMap repositoryFolders_;
+    quint64 repositoryFolderRequest_ = 0;
     quint64 modelWorkflowGeneration_ = 0;
     int modelWorkflowTab_ = 0;
     QString modelWorkflowAction_;

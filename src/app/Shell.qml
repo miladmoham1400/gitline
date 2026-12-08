@@ -12,6 +12,13 @@ Rectangle {
     property var repositoryTabs: []
     property var sidebarRows: []
     property var historyController
+    property var folderBrowserController
+    property bool repositoryPickerOpen: false
+
+    function openRepositoryPicker() {
+        repositoryPickerOpen = true
+        repositoryPicker.start()
+    }
     property bool showingConflicts: false
     property bool showingRebase: false
     property bool showingRecovery: false
@@ -59,7 +66,7 @@ Rectangle {
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
     function openPalette() {
-        if (!historyController || designPreview || preferencesOpen || modelPreferencesOpen || modelSuggestionOpen)
+        if (!historyController || designPreview || preferencesOpen || modelPreferencesOpen || modelSuggestionOpen || repositoryPickerOpen)
             return
         if (paletteOpen) {
             dismissPalette()
@@ -102,7 +109,7 @@ Rectangle {
     function navigateProductivity(id) {
         switch (id) {
         case "palette": openPalette(); break
-        case "open": repositoryBar.focusPath(); break
+        case "open": openRepositoryPicker(); break
         case "preferences": preferencesOpen = true; break
         case "history": selectMainView(false); break
         case "stage":
@@ -154,7 +161,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen && !shell.repositoryPickerOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -246,7 +253,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen && !shell.repositoryPickerOpen
         spacing: 0
 
         Rectangle {
@@ -363,6 +370,7 @@ Rectangle {
             tabs: shell.repositoryTabs
             activeId: shell.activeRepository
             onOpenRequested: shell.repositoryOpenRequested(path)
+            onBrowseRequested: shell.openRepositoryPicker()
             remoteOpen: shell.remotePanelOpen
             onRemoteRequested: shell.remotePanelOpen = !shell.remotePanelOpen
             onActivateRequested: shell.repositoryActivateRequested(tabId)
@@ -777,7 +785,7 @@ Rectangle {
                     text: shell.viewState === "loading" ? qsTr("Reading repository metadata.")
                         : shell.viewState === "error" ? qsTr("Check that the folder contains a Git repository and that you can read it.")
                         : shell.viewState === "repository" || shell.viewState === "unborn" ? shell.headName
-                        : qsTr("Enter the path to an existing Git repository, or use Remote to clone one.")
+                        : qsTr("Choose an existing repository folder, or use Remote to clone one.")
                     textFormat: Text.PlainText
                     color: theme.muted
                     font.pixelSize: theme.body
@@ -789,7 +797,10 @@ Rectangle {
                     theme: theme
                     visible: shell.viewState === "empty" || shell.viewState === "error"
                     label: shell.viewState === "error" ? qsTr("Try another path") : qsTr("Enter repository path")
-                    onTriggered: repositoryBar.focusPath()
+                    onTriggered: {
+                        if (shell.viewState === "error") repositoryBar.focusPath()
+                        else shell.openRepositoryPicker()
+                    }
                 }
 
                 Text {
@@ -877,6 +888,24 @@ Rectangle {
             }
         }
     }
+    RepositoryFolderPicker {
+        id: repositoryPicker
+        objectName: "repositoryFolderPicker"
+        anchors.fill: parent
+        z: 25
+        visible: shell.repositoryPickerOpen
+        theme: theme
+        controller: shell.folderBrowserController
+        onChosen: {
+            shell.repositoryPickerOpen = false
+            shell.repositoryOpenRequested(folder)
+        }
+        onDismissed: {
+            shell.repositoryPickerOpen = false
+            repositoryBar.focusPath()
+        }
+    }
+
     CommandPalette {
         objectName: "commandPalette"
         anchors.fill: parent

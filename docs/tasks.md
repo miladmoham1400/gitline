@@ -325,6 +325,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Scope — Build Linux x86_64 AppImage, Flatpak, and .deb artifacts. Reuse the allowlisted Linux payload for the .deb and declare its host dependencies. Keep model runtimes and weights separate.
 - Acceptance — Verify AppImage and Flatpak launches and repository smoke. Install and remove the .deb on SDK-free Ubuntu 24.04, verify launch and repository smoke, and check that uninstall preserves user files. Record package sizes and hashes. Publish the tagged release with notes, installers, and corresponding-source access.
 
+### GL-038
+
+**Repair the local repository opening workflow**
+
+- Prerequisite — [GL-037](#gl-037).
+- Scope — Provide folder browsing from the empty workspace and from Open repository with no typed path. Keep direct path entry and keyboard submission. Normalize typed home paths and local file URLs.
+- Acceptance — Verify mouse and keyboard interaction, cancel and retry, and opening a repository with spaces or non-ASCII text in its path. Verify the repaired Linux Debian package on a clean Ubuntu install.
+
 ## After v1.1
 
 ### GL-035

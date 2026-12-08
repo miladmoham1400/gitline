@@ -18,6 +18,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QTimer>
+#include <QUrl>
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
@@ -33,6 +34,24 @@
 
 namespace gitlane {
 namespace {
+
+QString localRepositoryPath(const QString &input)
+{
+    if (input.trimmed().isEmpty() || input.contains(QChar::Null))
+        return {};
+    auto path = input;
+    if (!QFileInfo::exists(path))
+        path = path.trimmed();
+    if (path.startsWith("file:", Qt::CaseInsensitive)) {
+        const QUrl url(path, QUrl::StrictMode);
+        if (!url.isValid() || !url.isLocalFile() || url.hasQuery() || url.hasFragment())
+            return {};
+        path = url.toLocalFile();
+    } else if (path == "~" || path.startsWith("~/")) {
+        path.replace(0, 1, QDir::homePath());
+    }
+    return path.isEmpty() ? QString{} : QDir::cleanPath(QDir(path).absolutePath());
+}
 
 auto findSession(std::vector<RepoSession> &sessions, int id)
 {
@@ -330,12 +349,44 @@ void AppViewModel::initialize(const QStringList &repositoryPaths, const QString 
     }, Qt::QueuedConnection);
 }
 
+void AppViewModel::browseRepositoryFolders(const QString &path)
+{
+    const auto request = ++repositoryFolderRequest_;
+    const auto start = path.isEmpty() ? QDir::homePath() : path;
+    repositoryFolders_ = {{"path", start}, {"loading", true}};
+    emit repositoryFoldersChanged();
+    QMetaObject::invokeMethod(worker_, [this, request, start] {
+        const auto absolute = localRepositoryPath(start);
+        const QFileInfo info(absolute);
+        QVariantMap folders{{"path", absolute.isEmpty() ? start : absolute}};
+        if (absolute.isEmpty() || !info.isDir() || !info.isReadable()) {
+            folders["error"] = tr("This folder is unavailable. Enter another path.");
+        } else {
+            const QDir directory(absolute);
+            auto parent = directory;
+            const auto filters = QDir::Dirs | QDir::Drives | QDir::NoDotAndDotDot;
+            QVariantList rows;
+            const auto entries = directory.entryInfoList(filters, QDir::Name | QDir::IgnoreCase);
+            for (const auto &entry : entries)
+                rows.append(QVariantMap{{"name", entry.fileName()}, {"path", entry.absoluteFilePath()}});
+            folders["entries"] = rows;
+            if (parent.cdUp())
+                folders["parent"] = parent.absolutePath();
+        }
+        QMetaObject::invokeMethod(this, [this, request, folders] {
+            if (request != repositoryFolderRequest_)
+                return;
+            repositoryFolders_ = folders;
+            emit repositoryFoldersChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
 void AppViewModel::openRepository(const QString &path)
 {
-    if (path.trimmed().isEmpty())
+    const auto absolute = localRepositoryPath(path);
+    if (absolute.isEmpty())
         return;
-
-    const QString absolute = QDir::cleanPath(QDir(path).absolutePath());
     const auto existing = std::find_if(sessions_.begin(), sessions_.end(), [&](const RepoSession &session) {
         return session.requestedPath == absolute || pathFromSnapshot(session) == absolute;
     });

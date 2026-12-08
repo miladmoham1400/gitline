@@ -2,7 +2,7 @@
 
 ## Open a repository
 
-Enter the folder path of a Git repository and press Enter. Each repository or linked worktree opens in its own tab. Use **Remote → Clone** to create a local checkout. If a location cannot be opened, choose **Try another path** and check that the folder contains a readable Git repository.
+Choose **Enter repository path** on the empty screen to browse and open a folder. You can also type or paste a local path in the top bar and press Enter or **Open repository**. With an empty path field, **Open repository** opens the folder picker. Each repository or linked worktree opens in its own tab. Use **Remote → Clone** to create a local checkout. If a location cannot be opened, choose **Try another path** and check that the folder contains a readable Git repository.
 
 ## Inspect and stage changes
 

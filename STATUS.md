@@ -6,7 +6,7 @@ Planning last updated on 2026-12-08.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start only the next agreed task from updated main. The published v1.1 release satisfies the release prerequisite for GL-035.
+- Next step — Start only the next agreed task from updated main. GL-035 is eligible because v1.1 is published.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -52,8 +52,17 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | DONE |
 | [GL-037](docs/tasks.md#gl-037) | DONE |
+| [GL-038](docs/tasks.md#gl-038) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-038 / codex/gl-038
+- Completed — Added an in-app folder picker to the empty workspace button and Open repository when the path field is empty. Typed paths, Enter, and local file URLs use the same local repository opening flow. The chooser also accepts paths directly and returns keyboard focus on cancellation.
+- Verified — 58 Core and 66 Qt Quick passes. Upgraded the public v1.1.0 .deb to the development .deb on SDK-free Ubuntu 24.04. Clicked both buttons in the installed application under X11, opened two fixture repositories, and verified both tabs and commit histories. The Debian install, repository smoke, and removal checks also passed.
+- Artifact — The local build is `build/gl038/package/localgit_1.1.1~dev_amd64.deb` (17,424,260 bytes). Its Debian version sorts above 1.1.0 and below a future 1.1.1 release.
+- Next step — Continue from updated main when the next task is agreed.
+
+## Previous GL-037 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-037 / codex/gl-037
 - Completed — Published [localgit v1.1.0 for Linux x86_64](https://github.com/miladmoham1400/gitline/releases/tag/v1.1.0) with AppImage, Flatpak, amd64 Debian packages, and SHA-256 checksums. The release points to the exact previously published corresponding-source archives for its bundled dependencies.

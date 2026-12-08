@@ -10,6 +10,7 @@ Rectangle {
     property bool remoteOpen: false
     signal remoteRequested()
 
+    signal browseRequested()
     signal openRequested(string path)
     signal activateRequested(int tabId)
     signal closeRequested(int tabId)
@@ -21,6 +22,8 @@ Rectangle {
         if (pathInput.text.trim() !== "") {
             openRequested(pathInput.text)
             pathInput.clear()
+        } else {
+            browseRequested()
         }
     }
 
@@ -85,8 +88,8 @@ Rectangle {
 
             ShellButton {
                 theme: bar.theme
+                objectName: "openRepositoryButton"
                 label: qsTr("Open repository")
-                enabled: pathInput.text.trim() !== ""
                 onTriggered: bar.submit()
             }
         }
