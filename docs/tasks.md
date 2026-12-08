@@ -333,6 +333,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Scope — Provide folder browsing from the empty workspace and from Open repository with no typed path. Keep direct path entry and keyboard submission. Normalize typed home paths and local file URLs.
 - Acceptance — Verify mouse and keyboard interaction, cancel and retry, and opening a repository with spaces or non-ASCII text in its path. Verify the repaired Linux Debian package on a clean Ubuntu install.
 
+### GL-039
+
+**Publish the Linux v1.1.1 repository-opening patch**
+
+- Prerequisites — [GL-037](#gl-037) and [GL-038](#gl-038).
+- Scope — Build the patched Linux x86_64 Debian, AppImage, and Flatpak downloads and publish v1.1.1.
+- Acceptance — Verify version, installation and repository opening, checksums, and public download availability.
+
 ## After v1.1
 
 ### GL-035
