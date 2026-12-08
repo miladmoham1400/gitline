@@ -14,6 +14,15 @@ Local Release build on Ubuntu 26.04 x86_64 using GCC 15.2 and the pinned SDKs. B
 
 The [Ubuntu 24.04 CI build](https://github.com/miladmoham1400/gitline/actions/runs/46902610310) measured **24,361,464 download bytes** and **67,289,280 extracted payload bytes** in the [test artifact](https://github.com/miladmoham1400/gitline/actions/runs/46902610310/artifacts/15617505151). CI checks both caps. Review any cap change alongside the package contents and a clean startup result. The [v0.5 Linux release notes](release-v0.5.md) compare verified v0.1 and v0.5 candidate sizes.
 
+## v1.0 Flatpak baseline
+
+| Measurement | Verified x86_64 package | Cap |
+| --- | ---: | ---: |
+| App download | 20,294,312 bytes | 20 MiB |
+| Extracted application payload | 70,458,671 bytes | 68 MiB |
+
+Flatpak reported 70,486,016 installed app bytes and 670,866,944 installed bytes for the shared Freedesktop Platform 25.08 runtime. Flathub advertised about 260 MB for the platform download. Additional graphics and locale extensions vary by host. The [v1.0 release verification](release-v1.0.md) identifies the measured artifacts.
+
 ## Reproduce and inspect the AppImage
 
 Follow the Linux build instructions in [AGENTS.md](../AGENTS.md), install `patchelf` and GNU binutils, and run from the repository root:

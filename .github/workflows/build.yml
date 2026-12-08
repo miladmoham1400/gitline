@@ -214,6 +214,10 @@ jobs:
             git ls-remote https://github.com/octocat/Hello-World.git HEAD | grep -Eq "^[[:xdigit:]]{40}[[:space:]]+HEAD$"
           '
           cat build/package/flatpak-size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          flatpak_download=$(awk -F= '/^download_bytes=/{print $2}' build/package/flatpak-size-report.txt)
+          flatpak_payload=$(awk -F= '/^payload_bytes=/{print $2}' build/package/flatpak-size-report.txt)
+          test "$flatpak_download" -le 20971520
+          test "$flatpak_payload" -le 71303168
           flatpak info --user --show-size io.github.miladmoham1400.localgit >> "$GITHUB_STEP_SUMMARY"
           flatpak info --user org.freedesktop.Platform//25.08 >> "$GITHUB_STEP_SUMMARY"
 
