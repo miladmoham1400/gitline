@@ -21,6 +21,7 @@ Rectangle {
     property var changedFiles
     property string selectedCommit
     property bool pending: false
+    signal explainRequested()
     signal folderRequested(int row)
     signal fileRequested(int row)
     signal splitRequested(string commit)
@@ -90,6 +91,17 @@ Rectangle {
                     }
                 }
 
+                ShellButton {
+                    theme: panel.theme
+                    objectName: "explainCommitAction"
+                    visible: !panel.preview.action && !!panel.historyController && !!panel.historyController.modelConnectivity
+                    enabled: !!panel.selectedCommit
+                    label: qsTr("Explain with model")
+                    onTriggered: {
+                        panel.showingActions = false
+                        panel.explainRequested()
+                    }
+                }
                 ShellButton {
                     theme: panel.theme
                     objectName: "splitCommitAction"

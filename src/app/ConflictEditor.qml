@@ -17,11 +17,14 @@ Rectangle {
     readonly property bool ready: !!details.path && !details.error && paths.indexOf(details.path) >= 0
     readonly property bool resolved: choices.length === hunks.length && choices.every(function(choice) { return choice > 0 })
     readonly property bool writable: !!controller && controller.changesWritable
+    property string modelGuidance: ""
     signal closed()
+    signal modelConflictRequested()
 
     color: theme.canvas
     clip: true
     onDetailsChanged: {
+        modelGuidance = ""
         choices = (details.hunks || []).map(function() { return 0 })
         hunk = 0
         destination = 0
@@ -52,6 +55,14 @@ Rectangle {
                 font.bold: true
                 font.pixelSize: editor.theme.body
                 text: qsTr("Resolve conflicts")
+            }
+            ShellButton {
+                theme: editor.theme
+                objectName: "modelConflictGuidance"
+                visible: !!editor.controller && !!editor.controller.modelConnectivity
+                enabled: editor.ready && !!editor.details.text
+                label: qsTr("Ask model")
+                onTriggered: editor.modelConflictRequested()
             }
             ShellButton {
                 theme: editor.theme
@@ -89,6 +100,27 @@ Rectangle {
             textFormat: Text.PlainText
             text: editor.controller && editor.controller.conflictPending ? qsTr("Reading conflict…")
                 : editor.details.error || (editor.paths.length ? qsTr("Select a conflicted file.") : qsTr("No unresolved files."))
+        }
+
+        Flickable {
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(70, guidance.implicitHeight)
+            visible: editor.modelGuidance.length > 0
+            contentWidth: width
+            contentHeight: guidance.implicitHeight
+            clip: true
+            TextEdit {
+                id: guidance
+                width: parent.width
+                text: editor.modelGuidance
+                color: editor.theme.muted
+                textFormat: TextEdit.PlainText
+                wrapMode: TextEdit.Wrap
+                readOnly: true
+                selectByMouse: true
+                activeFocusOnTab: true
+                Accessible.name: qsTr("Accepted model conflict guidance")
+            }
         }
 
         RowLayout {

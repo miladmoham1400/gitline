@@ -50,11 +50,16 @@ Item {
             keyClick(Qt.Key_Escape)
             compare(closes.count, 1)
             compare(writes.count, 0)
+            planner.applyModelSplit({firstPaths: ["file-a.txt"], firstMessage: "Suggested first",
+                                     secondMessage: "Suggested second"})
+            compare(writes.count, 0)
+            compare(findChild(planner, "splitFirstMessage").text, "Suggested first")
+            compare(findChild(planner, "splitSecondMessage").text, "Suggested second")
             mouseClick(confirm)
             compare(writes.count, 1)
             compare(writes.signalArguments[0][0][0], "file-a.txt")
-            compare(writes.signalArguments[0][1], "Combined")
-            compare(writes.signalArguments[0][2], "Remaining change")
+            compare(writes.signalArguments[0][1], "Suggested first")
+            compare(writes.signalArguments[0][2], "Suggested second")
         }
     }
 }

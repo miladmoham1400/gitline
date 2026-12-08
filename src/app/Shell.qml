@@ -16,12 +16,32 @@ Rectangle {
     property bool showingRebase: false
     property bool showingRecovery: false
     property bool showingTools: false
-    onActiveRepositoryChanged: selectMainView(false)
+    onActiveRepositoryChanged: {
+        if (modelSuggestionOpen) closeModelSuggestion()
+        selectMainView(false)
+    }
     property bool showingInvestigation: false
     property bool showingFlow: false
     property bool paletteOpen: false
     property bool preferencesOpen: false
     property bool modelPreferencesOpen: false
+    property bool modelSuggestionOpen: false
+    property var modelSuggestionApply: null
+    readonly property bool modelSuggestions: !!historyController && !!historyController.modelConnectivity
+
+    function startModelSuggestion(action, data, apply) {
+        if (!modelSuggestions) return
+        modelSuggestionApply = apply || null
+        historyController.beginModelWorkflow(action, data)
+        modelSuggestionOpen = true
+    }
+
+    function closeModelSuggestion() {
+        modelSuggestionOpen = false
+        modelSuggestionApply = null
+        if (modelSuggestions) historyController.cancelModelWorkflow()
+        shell.forceActiveFocus()
+    }
     property bool hostingOpen: false
     property bool splitOpen: false
     property bool usingGitLab: false
@@ -39,7 +59,7 @@ Rectangle {
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
     function openPalette() {
-        if (!historyController || designPreview || preferencesOpen || modelPreferencesOpen)
+        if (!historyController || designPreview || preferencesOpen || modelPreferencesOpen || modelSuggestionOpen)
             return
         if (paletteOpen) {
             dismissPalette()
@@ -134,7 +154,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -226,7 +246,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen && !shell.modelPreferencesOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.modelSuggestionOpen
         spacing: 0
 
         Rectangle {
@@ -585,6 +605,8 @@ Rectangle {
                 amendAvailable: shell.amendAvailable
                 amending: shell.amending
                 draft: shell.commitDraft
+                modelSuggestions: shell.modelSuggestions
+                onModelMessageRequested: shell.startModelSuggestion("message", {})
                 feedback: shell.writeFeedback
                 writeError: shell.writeError
                 onDraftRequested: shell.commitDraftRequested()
@@ -643,6 +665,10 @@ Rectangle {
             }
 
             ConflictEditor {
+                id: conflictEditor
+                onModelConflictRequested: shell.startModelSuggestion("conflict", {}, function(result) {
+                    if (conflictEditor.visible) conflictEditor.modelGuidance = result.text
+                })
                 objectName: "conflictEditor"
                 anchors.fill: parent
                 anchors.topMargin: 44
@@ -712,6 +738,7 @@ Rectangle {
                 onToggleFolder: shell.changedFolderRequested(row)
                 onOpenFile: shell.changedFileRequested(row)
                 onInvestigateRequested: shell.showFileInvestigation(mode, path)
+                onExplainRequested: shell.startModelSuggestion("explain", {})
                 onSplitRequested: {
                     shell.historyController.previewSplit(commit)
                     shell.splitOpen = true
@@ -899,6 +926,8 @@ Rectangle {
         gitLab: shell.usingGitLab
         controller: gitLab ? shell.gitlabController : shell.githubController
         remote: shell.remoteInfo
+        modelSuggestions: shell.modelSuggestions
+        onModelPullRequested: shell.startModelSuggestion("pull", {base: base, head: head}, acceptDraft)
         onClosed: {
             shell.hostingOpen = false
             if (shell.attentionOpen) attentionPanel.forceActiveFocus()
@@ -914,10 +943,26 @@ Rectangle {
         visible: shell.splitOpen
         theme: theme
         controller: shell.historyController
+        onModelSplitRequested: shell.startModelSuggestion("split", {}, function(result) {
+            if (splitPlanner.visible && !splitPlanner.stale) splitPlanner.applyModelSplit(result)
+        })
         onClosed: {
             shell.historyController.cancelSplit()
             shell.splitOpen = false
             shell.forceActiveFocus()
+        }
+    }
+
+    ModelSuggestion {
+        anchors.fill: parent
+        z: 24
+        visible: shell.modelSuggestionOpen
+        theme: theme
+        controller: shell.historyController
+        onClosed: shell.closeModelSuggestion()
+        onAccepted: {
+            if (shell.modelSuggestionApply) shell.modelSuggestionApply(result)
+            shell.closeModelSuggestion()
         }
     }
 

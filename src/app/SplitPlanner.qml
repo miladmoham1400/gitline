@@ -12,6 +12,13 @@ FocusScope {
                                                       controller.historyHead.branch !== preview.branch)
     property var firstPaths: []
     signal closed()
+    signal modelSplitRequested()
+
+    function applyModelSplit(suggestion) {
+        firstPaths = suggestion.firstPaths
+        firstMessage.text = suggestion.firstMessage
+        secondMessage.text = suggestion.secondMessage
+    }
 
     function openPlanner() {
         closeButton.forceActiveFocus()
@@ -146,6 +153,14 @@ FocusScope {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
+            }
+            ShellButton {
+                objectName: "modelSplitSuggestion"
+                theme: planner.theme
+                visible: !!planner.controller && !!planner.controller.modelConnectivity
+                enabled: !planner.stale && planner.paths.length > 1
+                label: qsTr("Suggest split with model")
+                onTriggered: planner.modelSplitRequested()
             }
             ShellButton {
                 objectName: "confirmSplit"

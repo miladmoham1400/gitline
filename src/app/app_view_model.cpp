@@ -1,5 +1,6 @@
 #include "app_view_model.h"
 #include "repository_health.h"
+#include "model_workflows.h"
 
 #include "file_investigation.h"
 #include "productivity_settings.h"
@@ -156,6 +157,8 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
 {
     connect(this, &AppViewModel::startupChanged, this, [this] {
         const auto *session = activeSession();
+        if (modelWorkflowTab_ && modelWorkflowTab_ != activeId_)
+            cancelModelWorkflow();
         modelConnectivity_.setRepository(activeId_, session ? session->writeTarget.commonDirectory : QString{});
     });
     connect(&hosting_, &HostingViewModel::cloneRequested, this, &AppViewModel::cloneRepository);
@@ -1701,6 +1704,95 @@ QVariantMap AppViewModel::repositoryTools() const
             remotes << QString::fromStdString(name);
     result["remotes"] = remotes;
     return result;
+}
+
+QVariantMap AppViewModel::modelWorkflow() const
+{
+    return {{"action", modelWorkflowAction_}, {"review", modelWorkflowReview_},
+            {"error", modelWorkflowError_}, {"preparing", modelWorkflowPreparing_}};
+}
+
+void AppViewModel::beginModelWorkflow(const QString &action, const QVariantMap &options)
+{
+    cancelModelWorkflow();
+    const auto *session = activeSession();
+    modelWorkflowAction_ = action;
+    if (!session || !session->snapshot || !modelConnectivity_.canReview()) {
+        modelWorkflowError_ = tr("Enable model access and turn off Never Send for this repository in Preferences.");
+        emit modelWorkflowChanged();
+        return;
+    }
+    modelWorkflowTab_ = session->id;
+    modelWorkflowDraft_ = commitDraft();
+    modelWorkflowOptions_ = options;
+    if (action == "message")
+        modelWorkflowOptions_["amend"] = amending();
+    else if (action == "explain")
+        modelWorkflowOptions_["commit"] = session->selectedCommit;
+    else if (action == "split")
+        modelWorkflowOptions_ = session->splitPreview;
+    else if (action == "pull")
+        modelWorkflowOptions_["remote"] = remoteInfo().value("names").toStringList().value(0);
+    const auto conflict = action == "conflict" ? session->conflict : nullptr;
+    modelWorkflowConflict_ = conflict ? conflict->fingerprint : QByteArray{};
+    modelWorkflowPreparing_ = true;
+    emit modelWorkflowChanged();
+    QMetaObject::invokeMethod(worker_, [this, request = modelWorkflowGeneration_, target = session->writeTarget,
+                                       git = writeGitExecutable_, action, data = modelWorkflowOptions_, conflict] {
+        const auto prompt = readModelPrompt(target, git, action, data, conflict);
+        QMetaObject::invokeMethod(this, [this, request, prompt] {
+            if (request != modelWorkflowGeneration_)
+                return;
+            modelWorkflowPreparing_ = false;
+            modelWorkflowError_ = prompt.error;
+            if (prompt.error.isEmpty())
+                modelWorkflowReview_ = modelConnectivity_.reviewWorkflow(prompt.instruction, prompt.context, prompt.responseFormat);
+            emit modelWorkflowChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+QVariantMap AppViewModel::acceptModelWorkflow()
+{
+    const auto *session = activeSession();
+    const auto text = modelConnectivity_.responseFor(modelWorkflowReview_).trimmed();
+    if (!session || session->id != modelWorkflowTab_ || text.isEmpty())
+        return {};
+    if (modelWorkflowAction_ == "message") {
+        if (commitDraft() != modelWorkflowDraft_ || amending() != modelWorkflowOptions_.value("amend").toBool() ||
+            text.contains(QChar::Null))
+            return {{"error", tr("The commit draft changed. Copy the suggestion manually or prepare a new one.")}};
+        setCommitDraft(text);
+    } else if (modelWorkflowAction_ == "split") {
+        const auto head = historyHead();
+        const auto result = session->splitPreview == modelWorkflowOptions_ &&
+            head.value("id") == modelWorkflowOptions_.value("head") && head.value("branch") == modelWorkflowOptions_.value("branch")
+            ? parseModelSplit(text, session->splitPreview.value("paths").toStringList()) : QVariantMap{};
+        if (result.isEmpty())
+            return {{"error", tr("The suggestion did not match the current split plan. Review the text and edit the plan manually.")}};
+        cancelModelWorkflow();
+        return result;
+    } else if (modelWorkflowAction_ == "conflict" &&
+               (!session->conflict || session->conflict->fingerprint != modelWorkflowConflict_)) {
+        return {{"error", tr("The selected conflict changed. Prepare new guidance.")}};
+    }
+    cancelModelWorkflow();
+    return {{"text", text}};
+}
+
+void AppViewModel::cancelModelWorkflow()
+{
+    ++modelWorkflowGeneration_;
+    modelWorkflowTab_ = 0;
+    modelWorkflowAction_.clear();
+    modelWorkflowReview_.clear();
+    modelWorkflowError_.clear();
+    modelWorkflowDraft_.clear();
+    modelWorkflowOptions_.clear();
+    modelWorkflowConflict_.clear();
+    modelWorkflowPreparing_ = false;
+    modelConnectivity_.cancel();
+    emit modelWorkflowChanged();
 }
 
 QVariantMap AppViewModel::repositoryHealth() const

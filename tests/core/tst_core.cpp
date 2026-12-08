@@ -12,6 +12,7 @@
 #include "hosting_transport.h"
 #include "repo_settings.h"
 #include "repository_health.h"
+#include "model_workflows.h"
 #include "working_status.h"
 
 #include <QCoreApplication>
@@ -335,6 +336,104 @@ private slots:
         QCOMPARE(serve(transport, traversal).status, 0);
     }
 
+    void preparesBoundedModelWorkflowsFromLocalGit()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.path();
+        const auto git = QStandardPaths::findExecutable("git");
+        QVERIFY(fixtureGit(path, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(path, {"commit", "--allow-empty", "-m", "Start"}));
+        QVERIFY(fixtureGit(path, {"branch", "base"}));
+        const auto write = [&](const QString &name, const QByteArray &text) {
+            QFile file(directory.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+        };
+        QVERIFY(write("docs.txt", "setup instructions\n"));
+        QVERIFY(write("feature.txt", "runtime behavior\n"));
+        QVERIFY(fixtureGit(path, {"add", "docs.txt", "feature.txt"}));
+        QVERIFY(write("feature.txt", "unstaged sentinel\n"));
+        const auto target = WriteTarget::fromPaths(path, directory.filePath(".git"), directory.filePath(".git"));
+        const auto staged = readModelPrompt(target, git, "message", {}, {});
+        QVERIFY2(staged.error.isEmpty(), qPrintable(staged.error));
+        QVERIFY(staged.context.contains("setup instructions"));
+        QVERIFY(staged.context.contains("runtime behavior"));
+        QVERIFY(!staged.context.contains("unstaged sentinel"));
+        QVERIFY(fixtureGit(path, {"commit", "-m", "Add docs and behavior"}));
+        QByteArray oid;
+        QVERIFY(fixtureGit(path, {"rev-parse", "HEAD"}, &oid));
+        const QVariantMap source{{"commit", QString::fromLatin1(oid)},
+                                 {"paths", QStringList{"docs.txt", "feature.txt"}}};
+        const auto explain = readModelPrompt(target, git, "explain", source, {});
+        QVERIFY2(explain.error.isEmpty(), qPrintable(explain.error));
+        QVERIFY(explain.context.contains("Add docs and behavior"));
+        const auto split = readModelPrompt(target, git, "split", source, {});
+        QVERIFY2(split.error.isEmpty(), qPrintable(split.error));
+        QVERIFY(split.context.contains("Eligible file paths: [\"docs.txt\",\"feature.txt\"]"));
+        const auto pull = readModelPrompt(target, git, "pull", {{"base", "base"}, {"head", "main"}}, {});
+        QVERIFY2(pull.error.isEmpty(), qPrintable(pull.error));
+        QVERIFY(pull.context.contains("Base: base\nHead: main"));
+        QVERIFY(pull.context.contains("runtime behavior"));
+        QVERIFY(!readModelPrompt(target, git, "pull", {{"base", "main~1"}, {"head", "main"}}, {}).error.isEmpty());
+
+        auto conflict = std::make_shared<ConflictPreview>();
+        conflict->path = "feature.txt";
+        conflict->text = true;
+        conflict->sides[0].bytes = "old";
+        conflict->sides[1].bytes = "new left";
+        conflict->sides[2].bytes = "new right";
+        const auto guidance = readModelPrompt(target, git, "conflict", {}, conflict);
+        QVERIFY2(guidance.error.isEmpty(), qPrintable(guidance.error));
+        QVERIFY(guidance.context.contains("Ours:\nnew left"));
+        QVERIFY(guidance.context.contains("Theirs:\nnew right"));
+        conflict->sides[2].bytes = QByteArray(33 * 1024, 'x');
+        const auto oversizedConflict = readModelPrompt(target, git, "conflict", {}, conflict);
+        QVERIFY(!oversizedConflict.error.isEmpty());
+        QVERIFY(oversizedConflict.context.isEmpty());
+
+        QVERIFY(write("large.txt", QByteArray(34 * 1024, 'a')));
+        QVERIFY(fixtureGit(path, {"add", "large.txt"}));
+        const auto oversizedDiff = readModelPrompt(target, git, "message", {}, {});
+        QVERIFY(!oversizedDiff.error.isEmpty());
+        QVERIFY(oversizedDiff.context.isEmpty());
+
+        const QStringList paths{"docs.txt", "feature.txt"};
+        const auto proposal = parseModelSplit(R"({"firstPaths":["docs.txt"],"firstMessage":"Add docs","secondMessage":"Add behavior"})", paths);
+        QCOMPARE(proposal.value("firstPaths").toStringList(), QStringList{"docs.txt"});
+        QVERIFY(parseModelSplit(R"({"firstPaths":["outside.txt"],"firstMessage":"Bad","secondMessage":"Plan"})", paths).isEmpty());
+        QVERIFY(parseModelSplit(R"({"firstPaths":["docs.txt","docs.txt"],"firstMessage":"Bad","secondMessage":"Plan"})", paths).isEmpty());
+        QVERIFY(parseModelSplit("plain text", paths).isEmpty());
+
+        const auto localEndpoint = qEnvironmentVariable("GITLANE_OFFLINE_MODEL_URL");
+        if (!localEndpoint.isEmpty()) {
+            struct ConfigLocation {
+                QByteArray original = qgetenv("XDG_CONFIG_HOME");
+                ~ConfigLocation()
+                {
+                    if (original.isNull()) qunsetenv("XDG_CONFIG_HOME");
+                    else qputenv("XDG_CONFIG_HOME", original);
+                }
+            } configLocation;
+            QVERIFY(qputenv("XDG_CONFIG_HOME", directory.filePath("model-config").toLocal8Bit()));
+            ModelConnectivity model;
+            model.setRepository(1, target.commonDirectory);
+            QVERIFY(model.save(true, localEndpoint, "offline-smollm2", false));
+            model.setNeverSend(false);
+            for (const auto &prompt : {staged, explain, pull, split, guidance}) {
+                const auto review = model.reviewWorkflow(prompt.instruction, prompt.context, prompt.responseFormat);
+                QVERIFY(!review.isEmpty());
+                QVERIFY(model.responseFor(review).isEmpty());
+                model.confirm(review);
+                QTRY_VERIFY_WITH_TIMEOUT(!model.state().value("busy").toBool(), 20000);
+                QVERIFY2(!model.responseFor(review).trimmed().isEmpty(),
+                         qPrintable(model.state().value("status").toString()));
+                if (!prompt.responseFormat.isEmpty())
+                    QVERIFY(!parseModelSplit(model.responseFor(review), paths).isEmpty());
+            }
+        }
+    }
+
     void modelRequestsRequireExactReviewAndRepositoryConsent()
     {
         using namespace gitlane;
@@ -359,6 +458,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         QList<QPair<QByteArray, QByteArray>> captured;
         bool redirect = false;
+        bool holdResponse = false;
+        QPointer<QTcpSocket> heldConnection;
         connect(&server, &QTcpServer::newConnection, this, [&] {
             auto *socket = server.nextPendingConnection();
             connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
@@ -374,6 +475,10 @@ private slots:
                 if (!match.hasMatch() || incoming.size() < split + 4 + match.captured(1).toInt())
                     return;
                 captured.append(qMakePair(headers, incoming.mid(split + 4)));
+                if (holdResponse) {
+                    heldConnection = socket;
+                    return;
+                }
                 if (redirect) {
                     socket->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /alternate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 } else {
@@ -475,6 +580,58 @@ private slots:
         QVERIFY(client.save(false, base, "local fixture:model", false));
         client.previewConnection();
         QVERIFY(client.state().value("previewId").toString().isEmpty());
+
+        const auto path = directory.filePath("repo");
+        QVERIFY(QDir().mkpath(path));
+        QVERIFY(fixtureGit(path, {"init", "-b", "main"}));
+        QFile stagedFile(path + "/example.txt");
+        QVERIFY(stagedFile.open(QIODevice::WriteOnly));
+        QVERIFY(stagedFile.write("only staged changes go to the preview") > 0);
+        stagedFile.close();
+        QVERIFY(fixtureGit(path, {"add", "example.txt"}));
+        QVERIFY(client.save(true, base, "local fixture:model", false));
+        redirect = false;
+        AppViewModel view;
+        view.initialize({path}, QStandardPaths::findExecutable("git"));
+        QTRY_VERIFY(view.startupDone());
+        auto *model = qobject_cast<ModelConnectivity *>(view.modelConnectivity());
+        QVERIFY(model);
+        model->setNeverSend(false);
+        view.setCommitDraft("existing draft");
+        const auto count = captured.size();
+        view.beginModelWorkflow("message", {});
+        QTRY_VERIFY(!view.modelWorkflow().value("review").toString().isEmpty());
+        QVERIFY(model->state().value("payload").toString().contains("only staged changes go to the preview"));
+        QCOMPARE(captured.size(), count);
+        QVERIFY(view.acceptModelWorkflow().isEmpty());
+        const auto request = view.modelWorkflow().value("review").toString();
+        model->confirm(request);
+        QTRY_COMPARE(model->responseFor(request), QString("OK"));
+        QCOMPARE(view.commitDraft(), QString("existing draft"));
+        QCOMPARE(view.acceptModelWorkflow().value("text").toString(), QString("OK"));
+        QCOMPARE(view.commitDraft(), QString("OK"));
+        QVERIFY(view.acceptModelWorkflow().isEmpty());
+        QByteArray stagedPath;
+        QVERIFY(fixtureGit(path, {"diff", "--cached", "--name-only"}, &stagedPath));
+        QCOMPARE(stagedPath, QByteArray("example.txt"));
+
+        view.beginModelWorkflow("message", {});
+        view.cancelModelWorkflow();
+        QTest::qWait(50);
+        QCOMPARE(captured.size(), count + 1);
+        QVERIFY(view.modelWorkflow().value("review").toString().isEmpty());
+
+        holdResponse = true;
+        view.beginModelWorkflow("message", {});
+        QTRY_VERIFY(!view.modelWorkflow().value("review").toString().isEmpty());
+        model->confirm(view.modelWorkflow().value("review").toString());
+        QTRY_COMPARE(captured.size(), count + 2);
+        QVERIFY(model->state().value("busy").toBool());
+        view.cancelModelWorkflow();
+        QVERIFY(!model->state().value("busy").toBool());
+        QTRY_VERIFY(!heldConnection || heldConnection->state() == QAbstractSocket::UnconnectedState);
+        QVERIFY(view.acceptModelWorkflow().isEmpty());
+        QCOMPARE(view.commitDraft(), QString("OK"));
     }
 
     void protectsReviewedRepositoryMaintenance()

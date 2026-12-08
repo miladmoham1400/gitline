@@ -18,6 +18,8 @@ FocusScope {
     readonly property var pull: state.pull || ({})
     readonly property bool ready: !state.busy
     signal closed()
+    property bool modelSuggestions: false
+    signal modelPullRequested(string base, string head, var acceptDraft)
     onVisibleChanged: if (!visible) {
         token.text = ""
         instance.text = ""
@@ -406,6 +408,7 @@ FocusScope {
                     clip: true
                     TextEdit {
                         id: prBody
+                        objectName: "hostingPullDescription"
                         width: parent.width
                         color: theme.text
                         activeFocusOnTab: true
@@ -428,6 +431,24 @@ FocusScope {
                 ShellButton {
                     theme: panel.theme; label: qsTr("Cancel"); enabled: panel.ready
                     onTriggered: { if (panel.confirming) panel.confirming = false; else panel.composing = false }
+                }
+                ShellButton {
+                    theme: panel.theme
+                    objectName: "modelPullDescription"
+                    visible: panel.modelSuggestions && !panel.confirming
+                    enabled: panel.ready && prHead.text.trim() !== "" && prBase.text.trim() !== ""
+                    label: qsTr("Draft with model")
+                    onTriggered: {
+                        var base = prBase.text.trim()
+                        var head = prHead.text.trim()
+                        var body = prBody.text
+                        var repository = panel.repository.name
+                        panel.modelPullRequested(base, head, function(result) {
+                            if (panel.visible && panel.composing && !panel.confirming && prBase.text.trim() === base &&
+                                prHead.text.trim() === head && prBody.text === body && panel.repository.name === repository)
+                                prBody.text = result.text
+                        })
+                    }
                 }
                 ShellButton {
                     theme: panel.theme

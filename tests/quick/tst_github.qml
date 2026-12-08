@@ -12,6 +12,8 @@ Item {
         id: fixture
         property int writes: 0
         property string clonePath
+        property var applyModelDraft: null
+        property string publishedBody
         property var state: ({
             account: "fixture",
             saved: true,
@@ -24,8 +26,10 @@ Item {
         signal changed()
 
         function createPull(title, head, base, body, issues) {
-            if (title === "Fix the graph" && head === "topic" && base === "main")
+            if (title === "Fix the graph" && head === "topic" && base === "main") {
                 writes += 1
+                publishedBody = body
+            }
         }
         function clone(path) { clonePath = path }
     }
@@ -36,6 +40,8 @@ Item {
         theme: theme
         controller: fixture
         remote: ({git: true, busy: false})
+        modelSuggestions: true
+        onModelPullRequested: fixture.applyModelDraft = acceptDraft
     }
 
     TestCase {
@@ -56,6 +62,14 @@ Item {
             verify(panel.composing)
             findChild(panel, "gitHubPullTitle").text = "Fix the graph"
             findChild(panel, "gitHubPullHead").text = "topic"
+            var model = findChild(panel, "modelPullDescription")
+            verify(model.enabled)
+            mouseClick(model)
+            verify(!!fixture.applyModelDraft)
+            compare(fixture.writes, 0)
+            fixture.applyModelDraft({text: "Drafted description"})
+            compare(findChild(panel, "hostingPullDescription").text, "Drafted description")
+            compare(fixture.writes, 0)
             var publish = findChild(panel, "publishGitHubPull")
             verify(publish.enabled)
             verify(publish.x + publish.width <= panel.width)
@@ -64,6 +78,7 @@ Item {
             verify(panel.confirming)
             mouseClick(publish)
             compare(fixture.writes, 1)
+            compare(fixture.publishedBody, "Drafted description")
         }
     }
 }

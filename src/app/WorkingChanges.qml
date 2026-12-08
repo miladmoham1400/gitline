@@ -16,6 +16,8 @@ Rectangle {
     property string draft
     property string feedback
     property bool writeError: false
+    property bool modelSuggestions: false
+    signal modelMessageRequested()
     signal draftRequested()
     signal draftEdited(string text)
     signal amendRequested(bool enabled)
@@ -230,6 +232,14 @@ Rectangle {
                     wrapMode: Text.Wrap
                     color: changes.writeError ? changes.theme.danger : changes.theme.muted
                     font.pixelSize: changes.theme.small
+                }
+                ShellButton {
+                    theme: changes.theme
+                    objectName: "modelCommitMessage"
+                    label: qsTr("Draft with model")
+                    visible: changes.modelSuggestions && changes.staged.length > 0
+                    enabled: !changes.busy
+                    onTriggered: changes.modelMessageRequested()
                 }
                 ShellButton {
                     objectName: "undoDiscardButton"

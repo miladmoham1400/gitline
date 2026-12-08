@@ -26,6 +26,7 @@ class AppViewModel final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(QObject *modelConnectivity READ modelConnectivity CONSTANT)
+    Q_PROPERTY(QVariantMap modelWorkflow READ modelWorkflow NOTIFY modelWorkflowChanged)
     Q_PROPERTY(QObject *hosting READ hosting CONSTANT)
     Q_PROPERTY(QObject *gitLabHosting READ gitLabHosting CONSTANT)
     Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
@@ -240,9 +241,14 @@ public:
     bool gitUnavailable() const { return gitProbeDone_ && !gitAvailable_; }
     bool startupDone() const;
 
+    QVariantMap modelWorkflow() const;
+    Q_INVOKABLE void beginModelWorkflow(const QString &action, const QVariantMap &options);
+    Q_INVOKABLE QVariantMap acceptModelWorkflow();
+    Q_INVOKABLE void cancelModelWorkflow();
     QObject *modelConnectivity() { return &modelConnectivity_; }
 
 signals:
+    void modelWorkflowChanged();
     void writeStateChanged(quint64 id, gitlane::WriteState state);
     void writeProgressChanged(quint64 id, int percent);
     void recoveryInspected(const gitlane::RecoveryPreview &preview);
@@ -276,6 +282,16 @@ private:
     HostingViewModel hosting_;
     HostingViewModel gitLabHosting_{nullptr, true};
     ModelConnectivity modelConnectivity_;
+    quint64 modelWorkflowGeneration_ = 0;
+    int modelWorkflowTab_ = 0;
+    QString modelWorkflowAction_;
+    QString modelWorkflowReview_;
+    QString modelWorkflowError_;
+    QString modelWorkflowDraft_;
+    QVariantMap modelWorkflowOptions_;
+    QByteArray modelWorkflowConflict_;
+    bool modelWorkflowPreparing_ = false;
+
     void loadRepositoryTools(int id);
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;

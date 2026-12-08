@@ -6,7 +6,7 @@ Planning last updated on 2026-12-08.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start only the next agreed task from updated main. GL-028 can build on the reviewed model connectivity workflow.
+- Next step — Start only the next agreed task from updated main. GL-035 still requires a published v1.1 release.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -42,7 +42,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-025](docs/tasks.md#gl-025) | DONE |
 | [GL-026](docs/tasks.md#gl-026) | DONE |
 | [GL-027](docs/tasks.md#gl-027) | DONE |
-| [GL-028](docs/tasks.md#gl-028) | TODO |
+| [GL-028](docs/tasks.md#gl-028) | DONE |
 | [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | DONE |
 | [GL-031](docs/tasks.md#gl-031) | DONE |
@@ -53,6 +53,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-036](docs/tasks.md#gl-036) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-028 / codex/gl-028
+- Completed — Added independently reviewed staged commit-message drafts, commit explanations, pull and merge request description drafts, commit split suggestions, and text conflict guidance. Applying a suggestion changes an editable draft, split plan, or guidance display only. Git mutations and hosting publication keep their existing controls.
+- Verified — Linux Release build, 57 Core passes, 65 Qt Quick passes, application and repository smoke. Tested disabled and revoked consent, exact request bodies, cancellation, input limits, invalid model split output, and separate UI publication confirmation. All five workflows returned results from llama.cpp with SmolLM2 in an isolated loopback-only network namespace. The real model's split output passed validation.
+- Scope — Development-only changes. No runtime or model weights are bundled. [Model workflows and offline verification](docs/model-connectivity.md#model-assisted-git-workflows).
+- Next step — Start only the next agreed task from main. The review-comment publication milestone still requires a published v1.1 release.
+
+## Previous GL-027 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-027 / codex/gl-027
 - Completed — Added an opt-in model connection for local Chat Completions runtimes and HTTPS gateways. Repository privacy defaults to Never Send and applies to all linked worktrees. A model request needs a single-use review of the exact destination and body. Endpoint credentials live in the OS keychain. See the [model connectivity workflow](docs/model-connectivity.md).

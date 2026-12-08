@@ -19,3 +19,5 @@ HEADERS += $$PWD/gitlab_provider.h
 SOURCES += $$PWD/gitlab_provider.cpp
 HEADERS += $$PWD/credential_store.h $$PWD/model_connectivity.h
 SOURCES += $$PWD/model_connectivity.cpp
+HEADERS += $$PWD/model_workflows.h
+SOURCES += $$PWD/model_workflows.cpp

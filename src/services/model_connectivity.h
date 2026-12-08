@@ -20,6 +20,9 @@ public:
     ~ModelConnectivity() override;
     QVariantMap state() const;
     void setRepository(int tab, const QString &commonDirectory);
+    bool canReview() const;
+    QString reviewWorkflow(const QString &instruction, const QString &context, const QJsonObject &format = {});
+    QString responseFor(const QString &reviewId) const;
 
     Q_INVOKABLE bool save(bool enabled, const QString &baseUrl, const QString &model, bool useKey);
     Q_INVOKABLE void setNeverSend(bool denied);
@@ -36,8 +39,8 @@ private:
     QUrl requestUrl() const;
     bool neverSend() const;
     bool allowed() const;
-    void review(const QString &text);
-    void transmit(quint64 version, const QUrl &url, const QByteArray &body, const QString &token);
+    QString review(const QString &text, const QString &instruction = {}, const QJsonObject &format = {});
+    void transmit(quint64 version, const QString &reviewId, const QUrl &url, const QByteArray &body, const QString &token);
     void invalidate();
     void showStatus(const QString &text);
     QString credentialKey() const;
@@ -56,6 +59,7 @@ private:
     bool editingKey_ = false;
     QString status_;
     QString response_;
+    QString completedReview_;
 };
 
 } // namespace gitlane
