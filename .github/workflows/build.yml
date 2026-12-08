@@ -190,6 +190,28 @@ jobs:
           test "$download" -le 25165824
           test "$installed" -le 68157440
 
+      - name: Build and inspect the Linux Debian package
+        if: runner.os == 'Linux'
+        run: |
+          tools/package-deb.sh build/package/localgit.AppDir build/package
+          version=$(< packaging/version.txt)
+          dpkg-deb --info "build/package/localgit_${version}_amd64.deb"
+          cat build/package/deb-size-report.txt >> "$GITHUB_STEP_SUMMARY"
+          deb_download=$(awk -F= '/^download_bytes=/{print $2}' build/package/deb-size-report.txt)
+          deb_payload=$(awk -F= '/^payload_bytes=/{print $2}' build/package/deb-size-report.txt)
+          test "$deb_download" -le 17825792
+          test "$deb_payload" -le 62914560
+
+      - name: Store the Debian package and byte report
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: localgit-linux-deb
+          path: |
+            build/package/localgit_*_amd64.deb
+            build/package/deb-size-report.txt
+          if-no-files-found: error
+
       - name: Build and verify the Linux Flatpak candidate
         if: runner.os == 'Linux' && contains(github.event.head_commit.message, '[flatpak candidate]')
         run: |

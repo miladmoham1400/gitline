@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-08.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — None
-- Current owner — Unassigned
-- Working branch — main
-- Next step — Start only the next agreed task from updated main. GL-035 still requires a published v1.1 release.
+- Active task — [GL-037](docs/tasks.md#gl-037)
+- Current owner — Milad
+- Working branch — codex/gl-037
+- Next step — Build and verify Linux v1.1 packages for publication.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -51,6 +51,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | DONE |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | DONE |
+| [GL-037](docs/tasks.md#gl-037) | IN_PROGRESS |
 
 ## Latest Handoff
 

@@ -317,6 +317,14 @@ On fixed fixtures and reference hardware, the product targets a cold repository 
 - Acceptance — Verify on isolated repositories that reachable objects and protected history survive. Require explicit review of what can be removed and a verified backup before irreversible pruning. Cover cancellation, operation conflicts, and failure recovery.
 
 
+### GL-037
+
+**Build and publish Linux v1.1 with a Debian package**
+
+- Prerequisites — [GL-028](#gl-028) and [GL-036](#gl-036).
+- Scope — Build Linux x86_64 AppImage, Flatpak, and .deb artifacts. Reuse the allowlisted Linux payload for the .deb and declare its host dependencies. Keep model runtimes and weights separate.
+- Acceptance — Verify AppImage and Flatpak launches and repository smoke. Install and remove the .deb on SDK-free Ubuntu 24.04, verify launch and repository smoke, and check that uninstall preserves user files. Record package sizes and hashes. Publish the tagged release with notes, installers, and corresponding-source access.
+
 ## After v1.1
 
 ### GL-035

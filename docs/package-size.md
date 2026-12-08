@@ -23,6 +23,15 @@ The [Ubuntu 24.04 CI build](https://github.com/miladmoham1400/gitline/actions/ru
 
 Flatpak reported 70,486,016 installed app bytes and 670,866,944 installed bytes for the shared Freedesktop Platform 25.08 runtime. Flathub advertised about 260 MB for the platform download. Additional graphics and locale extensions vary by host. The [v1.0 release verification](release-v1.0.md) identifies the measured artifacts.
 
+## v1.1 Debian baseline
+
+| Measurement | Verified amd64 package | Cap |
+| --- | ---: | ---: |
+| App download | 17,419,652 bytes | 17 MiB |
+| Extracted application payload | 62,425,311 bytes | 60 MiB |
+
+Measure the .deb with `tools/package-deb.sh` and use the download and payload bytes in `deb-size-report.txt`. The table excludes system dependencies. The [v1.1 release report](release-v1.1.md) compares all three Linux formats.
+
 ## Reproduce and inspect the AppImage
 
 Follow the Linux build instructions in [AGENTS.md](../AGENTS.md), install `patchelf` and GNU binutils, and run from the repository root:
