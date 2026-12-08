@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-08.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-037](docs/tasks.md#gl-037)
-- Current owner — Milad
-- Working branch — codex/gl-037
-- Next step — Build and verify Linux v1.1 packages for publication.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — main
+- Next step — Start only the next agreed task from updated main. The published v1.1 release satisfies the release prerequisite for GL-035.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -51,9 +51,17 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-033](docs/tasks.md#gl-033) | DONE |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
 | [GL-036](docs/tasks.md#gl-036) | DONE |
-| [GL-037](docs/tasks.md#gl-037) | IN_PROGRESS |
+| [GL-037](docs/tasks.md#gl-037) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-037 / codex/gl-037
+- Completed — Published [localgit v1.1.0 for Linux x86_64](https://github.com/miladmoham1400/gitline/releases/tag/v1.1.0) with AppImage, Flatpak, amd64 Debian packages, and SHA-256 checksums. The release points to the exact previously published corresponding-source archives for its bundled dependencies.
+- Verified — 57 Core and 65 Qt Quick passes. The .deb installed, launched, opened repositories, and removed cleanly in isolated SDK-free Ubuntu 24.04 while preserving an unrelated home file. AppImage repository smoke passed in the same environment. Flatpak repository smoke passed in Freedesktop Platform 25.08. All three public package downloads and the checksum manifest were verified.
+- Sizes — Debian 17,419,652 bytes, AppImage 23,632,376 bytes, Flatpak 20,386,184 bytes. See the [v1.1 verification report](docs/release-v1.1.md).
+- Next step — Start only the next agreed task from updated main. GL-035 can now be scheduled. Windows and macOS package delivery remain deferred.
+
+## Previous GL-028 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-028 / codex/gl-028
 - Completed — Added independently reviewed staged commit-message drafts, commit explanations, pull and merge request description drafts, commit split suggestions, and text conflict guidance. Applying a suggestion changes an editable draft, split plan, or guidance display only. Git mutations and hosting publication keep their existing controls.
