@@ -11,6 +11,7 @@ FocusScope {
     readonly property var effective: repositoryScope ? preferences : preferences.global || ({})
     property string selectedCommand: ""
     signal closed()
+    signal modelRequested()
 
     function updateBinding() {
         shortcut.text = effective.shortcuts && selectedCommand ? effective.shortcuts[selectedCommand] || "" : ""
@@ -66,6 +67,13 @@ FocusScope {
                     label: qsTr("Application")
                     selected: !panel.repositoryScope
                     onTriggered: panel.repositoryScope = false
+                }
+                ShellButton {
+                    objectName: "modelPreferencesButton"
+                    theme: panel.theme
+                    visible: !!panel.controller && !!panel.controller.modelConnectivity
+                    label: qsTr("Model connectivity")
+                    onTriggered: panel.modelRequested()
                 }
                 ShellButton {
                     objectName: "repositoryPreferences"

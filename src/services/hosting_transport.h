@@ -4,6 +4,7 @@
 #include <QObject>
 
 class QNetworkAccessManager;
+class QProcess;
 
 class HostingTransport final : public QObject
 {
@@ -17,3 +18,6 @@ private:
     const bool gitLab_;
     QNetworkAccessManager *manager_ = nullptr;
 };
+
+QProcess *sendModelHttp(QObject *owner, const HostingRequest &request, const QString &token,
+                        std::function<bool()> approved, HostingTransport::Completion complete);

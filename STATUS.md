@@ -6,7 +6,7 @@ Planning last updated on 2026-12-08.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Start only the next agreed task from updated main. Linux remains the active delivery platform.
+- Next step — Start only the next agreed task from updated main. GL-028 can build on the reviewed model connectivity workflow.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -41,7 +41,7 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-024](docs/tasks.md#gl-024) | DONE |
 | [GL-025](docs/tasks.md#gl-025) | DONE |
 | [GL-026](docs/tasks.md#gl-026) | DONE |
-| [GL-027](docs/tasks.md#gl-027) | TODO |
+| [GL-027](docs/tasks.md#gl-027) | DONE |
 | [GL-028](docs/tasks.md#gl-028) | TODO |
 | [GL-029](docs/tasks.md#gl-029) | DONE |
 | [GL-030](docs/tasks.md#gl-030) | DONE |
@@ -53,6 +53,14 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-036](docs/tasks.md#gl-036) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-027 / codex/gl-027
+- Completed — Added an opt-in model connection for local Chat Completions runtimes and HTTPS gateways. Repository privacy defaults to Never Send and applies to all linked worktrees. A model request needs a single-use review of the exact destination and body. Endpoint credentials live in the OS keychain. See the [model connectivity workflow](docs/model-connectivity.md).
+- Verified — Linux Release build, 56 Core passes, 62 Qt Quick passes, application and repository smoke, and the isolated GitLab TLS fixture. A loopback model fixture checked byte-for-byte review, disabled and revoked access, stale approvals, and redirect handling. A separate disposable OS keychain fixture checked key storage, endpoint isolation, and deletion. The development AppImage passed startup smoke and is 23,607,800 bytes.
+- Scope — Development builds report `1.1.0-dev`. The published v1.0 release is unchanged. The connection test sends a synthetic prompt. Workflow prompts and a real offline model test belong to GL-028.
+- Next step — Begin only the next agreed task from updated main.
+
+## Previous GL-036 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-036 / codex/gl-036
 - Completed — Added independently reviewed repack, retention-preserving garbage collection, and backed-up loose-object pruning under **Repository tools → Health → Maintenance**. Operations use the common-directory write queue and check for linked worktrees and writer conflicts.

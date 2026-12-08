@@ -38,3 +38,9 @@
 **Current delivery scope (2026-12-06).** Milad approved focusing on Linux x86_64. GL-032 uses Linux accessibility and usability evidence. GL-033 releases AppImage and Flatpak independently of GL-034. Windows and macOS package and native accessibility checks are deferred until those platforms return to scope. This supersedes the cross-platform release gate and milestone publication ordering for the current phase.
 
 **Public release name.** Milad selected **localgit** for the Linux v1.0 release. Preserve the existing settings and keychain identifiers for compatibility. Verify public name availability before distribution.
+
+## GL-027 model connectivity
+
+Use the OpenAI-compatible Chat Completions protocol with a user-configured endpoint and model. Support local runtimes and HTTPS gateways through the same bounded asynchronous client. This keeps models and provider SDKs out of the installer and leaves model selection to the operator. Use Ollama with `qwen2.5-coder:1.5b` as the local reference configuration without bundling or defaulting to it. Require application opt-in, a common-directory repository policy, and a single-use review of the exact destination and request body. Credentials are scoped to the endpoint and use the OS keychain. The changes are post-v1.0.
+
+See the [model connectivity workflow](model-connectivity.md).

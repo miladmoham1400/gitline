@@ -56,14 +56,18 @@ HostingReply parseCurl(QByteArray output)
     return {};
 }
 
-void sendCurl(QObject *owner, const HostingRequest &request, const QString &token, bool gitLab,
-              const HostingTransport::Completion &complete)
+enum class CurlApi { GitHub, GitLab, Model };
+
+QProcess *sendCurl(QObject *owner, const HostingRequest &request, const QString &token, CurlApi api,
+              const HostingTransport::Completion &complete, const std::function<bool()> &approved = {})
 {
 #ifdef Q_OS_WIN
     const QString curl = qEnvironmentVariable("SystemRoot", "C:/Windows") + "/System32/curl.exe";
 #else
     const QString curl = QStringLiteral("/usr/bin/curl");
 #endif
+    const bool gitLab = api == CurlApi::GitLab;
+    const bool model = api == CurlApi::Model;
     auto *process = new QProcess(owner);
     process->setStandardErrorFile(QProcess::nullDevice());
     auto environment = QProcessEnvironment::systemEnvironment();
@@ -76,7 +80,11 @@ void sendCurl(QObject *owner, const HostingRequest &request, const QString &toke
     if (!request.body.isEmpty())
         config += "header = \"Content-Type: application/json\"\ndata-binary = " + curlValue(request.body);
 
-    QObject::connect(process, &QProcess::started, process, [process, config]() {
+    QObject::connect(process, &QProcess::started, process, [process, config, approved]() {
+        if (approved && !approved()) {
+            process->kill();
+            return;
+        }
         process->write(config);
         process->closeWriteChannel();
     });
@@ -102,16 +110,26 @@ void sendCurl(QObject *owner, const HostingRequest &request, const QString &toke
     });
     QTimer::singleShot(TimeoutMs, process, [process]() { process->kill(); });
     QStringList arguments{"-q", "--silent", "--include", "--suppress-connect-headers",
-                          "--proto", "=https", "--tlsv1.2", "--max-time", "19",
+                          "--proto", request.url.scheme() == "http" && model ? "=http" : "=https",
+                          "--tlsv1.2", "--max-time", "19",
                           "--max-filesize", QString::number(ResponseLimit),
                           "--user-agent", "GitLane", "--config", "-"};
-    if (gitLab)
+    if (model)
+        arguments << "--globoff" << "--noproxy" << "*" << "--header" << "Accept: application/json";
+    else if (gitLab)
         arguments << "--header" << "Accept: application/json";
     else
         arguments << "--header" << "Accept: application/vnd.github+json"
                   << "--header" << "X-GitHub-Api-Version: 2022-11-28";
     process->start(curl, arguments);
+    return process;
 }
+}
+
+QProcess *sendModelHttp(QObject *owner, const HostingRequest &request, const QString &token,
+                        std::function<bool()> approved, HostingTransport::Completion complete)
+{
+    return sendCurl(owner, request, token, CurlApi::Model, complete, approved);
 }
 
 HostingTransport::HostingTransport(const QUrl &endpoint, bool gitLab)
@@ -133,7 +151,7 @@ void HostingTransport::send(const HostingRequest &request, const QString &token,
     }
     static const bool useQtTls = compatibleQtTls();
     if (!useQtTls) {
-        sendCurl(this, request, token, gitLab_, complete);
+        sendCurl(this, request, token, gitLab_ ? CurlApi::GitLab : CurlApi::GitHub, complete);
         return;
     }
     if (!manager_)

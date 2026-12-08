@@ -154,6 +154,10 @@ public:
 AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new RepositoryWorker),
       refresh_([this](int id, const RefreshResult &result) { applyRefresh(id, result); }), diff_(worker_)
 {
+    connect(this, &AppViewModel::startupChanged, this, [this] {
+        const auto *session = activeSession();
+        modelConnectivity_.setRepository(activeId_, session ? session->writeTarget.commonDirectory : QString{});
+    });
     connect(&hosting_, &HostingViewModel::cloneRequested, this, &AppViewModel::cloneRepository);
     connect(&gitLabHosting_, &HostingViewModel::cloneRequested, this, &AppViewModel::cloneRepository);
     connect(&refresh_, &RepositoryRefresh::applied, this, &AppViewModel::refreshMeasured);

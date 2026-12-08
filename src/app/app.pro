@@ -1,7 +1,8 @@
 TEMPLATE = app
 TARGET = gitlane
-VERSION = $$cat($$PWD/../../packaging/version.txt, lines)
-DEFINES += GITLANE_VERSION=\\\"$$VERSION\\\"
+version_label = $$cat($$PWD/../../packaging/version.txt, lines)
+VERSION = $$section(version_label, -, 0, 0)
+DEFINES += GITLANE_VERSION=\\\"$$version_label\\\"
 QT += quick
 include(../../build-settings.pri)
 include(../core/link-core.pri)

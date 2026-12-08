@@ -28,6 +28,7 @@
         <file>ToolList.qml</file>
         <file>CommandPalette.qml</file>
         <file>ProductivityPreferences.qml</file>
+        <file>ModelPreferences.qml</file>
         <file>FileInvestigation.qml</file>
         <file>GitFlowPanel.qml</file>
         <file>brand-mark.png</file>

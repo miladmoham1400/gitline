@@ -25,6 +25,9 @@
 #include <QLockFile>
 #include <cstdlib>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -330,6 +333,148 @@ private slots:
         auto traversal = user;
         traversal.url.setPath(instance.path() + "/api/v4/../../../other/api/v4/user");
         QCOMPARE(serve(transport, traversal).status, 0);
+    }
+
+    void modelRequestsRequireExactReviewAndRepositoryConsent()
+    {
+        using namespace gitlane;
+#ifndef Q_OS_LINUX
+        QSKIP("The loopback fixture runs on the Linux delivery platform.");
+#endif
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        struct ConfigLocation {
+            QByteArray original = qgetenv("XDG_CONFIG_HOME");
+            ~ConfigLocation()
+            {
+                if (original.isNull())
+                    qunsetenv("XDG_CONFIG_HOME");
+                else
+                    qputenv("XDG_CONFIG_HOME", original);
+            }
+        } configLocation;
+        QVERIFY(qputenv("XDG_CONFIG_HOME", directory.filePath("config").toLocal8Bit()));
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QList<QPair<QByteArray, QByteArray>> captured;
+        bool redirect = false;
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            auto *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+            connect(socket, &QTcpSocket::readyRead, socket,
+                    [&, socket, incoming = QByteArray{}]() mutable {
+                incoming += socket->readAll();
+                const auto split = incoming.indexOf("\r\n\r\n");
+                if (split < 0)
+                    return;
+                const auto headers = incoming.left(split);
+                const QRegularExpression length("(?im)^content-length: ([0-9]+)\\r?$");
+                const auto match = length.match(QString::fromLatin1(headers));
+                if (!match.hasMatch() || incoming.size() < split + 4 + match.captured(1).toInt())
+                    return;
+                captured.append(qMakePair(headers, incoming.mid(split + 4)));
+                if (redirect) {
+                    socket->write("HTTP/1.1 307 Temporary Redirect\r\nLocation: /alternate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                } else {
+                    const QByteArray reply = R"({"choices":[{"message":{"content":"OK"}}]})";
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                                  + QByteArray::number(reply.size()) + "\r\n\r\n" + reply);
+                }
+                socket->disconnectFromHost();
+            });
+        });
+
+        const auto base = QStringLiteral("http://127.0.0.1:%1/v1").arg(server.serverPort());
+        ModelConnectivity client;
+        client.setRepository(1, directory.filePath("first"));
+        QVERIFY(!client.state().value("enabled").toBool());
+        QVERIFY(client.state().value("neverSend").toBool());
+        QVERIFY(!client.save(true, "http://192.0.2.1/v1", "fixture", false));
+        QVERIFY(!client.save(true, "https://example.test/v1?key=fixture", "fixture", false));
+        QVERIFY(client.save(true, base, "local fixture:model", false));
+        client.previewConnection();
+        QVERIFY(client.state().value("previewId").toString().isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(captured.size(), 0);
+
+        client.setNeverSend(false);
+        client.previewConnection();
+        const auto preview = client.state();
+        const auto id = preview.value("previewId").toString();
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(preview.value("destination").toString(), base + "/chat/completions");
+        client.confirm("stale");
+        QTest::qWait(50);
+        QCOMPARE(captured.size(), 0);
+        client.confirm(id);
+        client.confirm(id);
+        QTRY_COMPARE(captured.size(), 1);
+        QCOMPARE(captured.first().second, preview.value("payload").toString().toUtf8());
+        QVERIFY(captured.first().first.startsWith("POST /v1/chat/completions "));
+        QVERIFY(!captured.first().first.contains("Authorization:"));
+        QTRY_COMPARE(client.state().value("response").toString(), QString("OK"));
+
+        client.previewConnection();
+        const auto revoked = client.state().value("previewId").toString();
+        ModelConnectivity other;
+        other.setRepository(2, directory.filePath("first"));
+        QVERIFY(!other.state().value("neverSend").toBool());
+        other.setNeverSend(true);
+        client.confirm(revoked);
+        QTest::qWait(50);
+        QCOMPARE(captured.size(), 1);
+
+        client.setNeverSend(false);
+        client.previewConnection();
+        const auto previousTab = client.state().value("previewId").toString();
+        client.setRepository(3, directory.filePath("second"));
+        QVERIFY(client.state().value("neverSend").toBool());
+        client.confirm(previousTab);
+        QCOMPARE(captured.size(), 1);
+
+        client.setNeverSend(false);
+        redirect = true;
+        client.previewConnection();
+        client.confirm(client.state().value("previewId").toString());
+        QTRY_VERIFY(!client.state().value("busy").toBool());
+        QCOMPARE(captured.size(), 2);
+        QVERIFY(client.state().value("response").toString().isEmpty());
+        QVERIFY(client.state().value("status").toString().contains("307"));
+        if (qEnvironmentVariableIsSet("GITLANE_TEST_MODEL_KEYCHAIN")) {
+            redirect = false;
+            const QString key = "synthetic-model-fixture-token";
+            QVERIFY(client.save(true, base, "local fixture:model", true));
+            client.saveKey(key);
+            QTRY_VERIFY(!client.state().value("editingKey").toBool());
+            QVERIFY(client.state().value("status").toString().contains("saved"));
+            QVERIFY(!QJsonDocument(readJsonSettings({})).toJson().contains(key.toUtf8()));
+
+            client.previewConnection();
+            QVERIFY(!client.state().value("payload").toString().contains(key));
+            client.confirm(client.state().value("previewId").toString());
+            QTRY_COMPARE(captured.size(), 3);
+            QVERIFY(captured.last().first.contains("Authorization: Bearer " + key.toLatin1()));
+            QTRY_VERIFY(!client.state().value("busy").toBool());
+
+            QVERIFY(client.save(true, base + "/other", "local fixture:model", true));
+            client.previewConnection();
+            client.confirm(client.state().value("previewId").toString());
+            QTRY_VERIFY(!client.state().value("busy").toBool());
+            QCOMPARE(captured.size(), 3);
+
+            QVERIFY(client.save(true, base, "local fixture:model", true));
+            client.deleteKey();
+            QTRY_VERIFY(!client.state().value("editingKey").toBool());
+            QVERIFY(client.state().value("status").toString().contains("removed"));
+            client.previewConnection();
+            client.confirm(client.state().value("previewId").toString());
+            QTRY_VERIFY(!client.state().value("busy").toBool());
+            QCOMPARE(captured.size(), 3);
+        }
+        QVERIFY(client.save(false, base, "local fixture:model", false));
+        client.previewConnection();
+        QVERIFY(client.state().value("previewId").toString().isEmpty());
     }
 
     void protectsReviewedRepositoryMaintenance()

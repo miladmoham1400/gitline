@@ -21,6 +21,7 @@ Rectangle {
     property bool showingFlow: false
     property bool paletteOpen: false
     property bool preferencesOpen: false
+    property bool modelPreferencesOpen: false
     property bool hostingOpen: false
     property bool splitOpen: false
     property bool usingGitLab: false
@@ -38,7 +39,7 @@ Rectangle {
     readonly property bool reportingProductivity: showingInvestigation || showingFlow
 
     function openPalette() {
-        if (!historyController || designPreview || preferencesOpen)
+        if (!historyController || designPreview || preferencesOpen || modelPreferencesOpen)
             return
         if (paletteOpen) {
             dismissPalette()
@@ -133,7 +134,7 @@ Rectangle {
             Shortcut {
                 context: Qt.WindowShortcut
                 sequence: modelData.shortcut || ""
-                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
+                enabled: !!modelData.shortcut && modelData.enabled && !shell.preferencesOpen && !shell.modelPreferencesOpen && !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen
                     && (!shell.paletteOpen || modelData.id === "palette")
                 onActivated: shell.historyController.executeProductivityCommand(modelData.id)
             }
@@ -225,7 +226,7 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen
+        enabled: !shell.hostingOpen && !shell.attentionOpen && !shell.splitOpen && !shell.paletteOpen && !shell.preferencesOpen && !shell.modelPreferencesOpen
         spacing: 0
 
         Rectangle {
@@ -871,6 +872,22 @@ Rectangle {
         theme: theme
         controller: shell.historyController
         onClosed: { shell.preferencesOpen = false; repositoryBar.focusPath() }
+        onModelRequested: {
+            shell.preferencesOpen = false
+            shell.modelPreferencesOpen = true
+        }
+    }
+
+    ModelPreferences {
+        anchors.fill: parent
+        z: 21
+        visible: shell.modelPreferencesOpen
+        theme: theme
+        controller: shell.historyController ? shell.historyController.modelConnectivity : null
+        onClosed: {
+            shell.modelPreferencesOpen = false
+            shell.preferencesOpen = true
+        }
     }
 
     HostingPanel {

@@ -205,7 +205,8 @@ jobs:
           tools/collect-flatpak-kerberos.sh build/flatpak-deps/kerberos
           tools/package-flatpak.sh build/package/localgit.AppDir build/flatpak-deps/git/app \
             build/flatpak-deps/kerberos build/package
-          flatpak install --user --noninteractive --assumeyes --bundle build/package/localgit-1.0.0-linux-x86_64.flatpak
+          version=$(< packaging/version.txt)
+          flatpak install --user --noninteractive --assumeyes --bundle "build/package/localgit-${version}-linux-x86_64.flatpak"
           tests/smoke-linux-flatpak.sh
           flatpak run --user --command=sh io.github.miladmoham1400.localgit -ec '
             command -v curl
@@ -240,7 +241,7 @@ jobs:
         with:
           name: localgit-linux-flatpak-candidate
           path: |
-            build/package/localgit-1.0.0-linux-x86_64.flatpak
+            build/package/localgit-*-linux-x86_64.flatpak
             build/package/flatpak-size-report.txt
             build/package/localgit-flatpak-compatibility-source.tar
           if-no-files-found: error

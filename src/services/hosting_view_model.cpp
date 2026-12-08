@@ -4,20 +4,9 @@
 
 #include <QDesktopServices>
 #include <QRegularExpression>
-#include <qt5keychain/keychain.h>
+#include "credential_store.h"
 
 namespace {
-const auto Service = QStringLiteral("GitLane");
-
-template<class Job>
-Job *keychainJob(QObject *parent, const QString &key)
-{
-    auto *job = new Job(Service, parent);
-    job->setKey(key);
-    job->setInsecureFallback(false);
-    return job;
-}
-
 QVariantList issueNumbers(const QString &body)
 {
     static const QRegularExpression issue(QStringLiteral("(?<![A-Za-z0-9_/#])#([1-9][0-9]{0,8})\\b"));

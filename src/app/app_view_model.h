@@ -1,5 +1,6 @@
 #pragma once
 
+#include "model_connectivity.h"
 #include "hosting_view_model.h"
 
 #include "diff_model.h"
@@ -24,6 +25,7 @@ namespace core { struct GraphPage; }
 class AppViewModel final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QObject *modelConnectivity READ modelConnectivity CONSTANT)
     Q_PROPERTY(QObject *hosting READ hosting CONSTANT)
     Q_PROPERTY(QObject *gitLabHosting READ gitLabHosting CONSTANT)
     Q_PROPERTY(QVariantList stagedFiles READ stagedFiles NOTIFY workingStatusChanged)
@@ -238,6 +240,8 @@ public:
     bool gitUnavailable() const { return gitProbeDone_ && !gitAvailable_; }
     bool startupDone() const;
 
+    QObject *modelConnectivity() { return &modelConnectivity_; }
+
 signals:
     void writeStateChanged(quint64 id, gitlane::WriteState state);
     void writeProgressChanged(quint64 id, int percent);
@@ -271,6 +275,7 @@ signals:
 private:
     HostingViewModel hosting_;
     HostingViewModel gitLabHosting_{nullptr, true};
+    ModelConnectivity modelConnectivity_;
     void loadRepositoryTools(int id);
     const RepoSession *activeSession() const;
     const core::GraphPage *activeGraphPage() const;
