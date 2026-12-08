@@ -3,10 +3,10 @@
 Planning last updated on 2026-12-08.
 
 - Contributor entry point — [AGENTS.md](AGENTS.md)
-- Active task — [GL-039](docs/tasks.md#gl-039)
-- Current owner — Milad
-- Working branch — codex/gl-039
-- Next step — Verify and publish Linux v1.1.1.
+- Active task — None
+- Current owner — Unassigned
+- Working branch — main
+- Next step — Start only the next agreed task from updated main. GL-035 is eligible because v1.1 is published.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -53,9 +53,16 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-036](docs/tasks.md#gl-036) | DONE |
 | [GL-037](docs/tasks.md#gl-037) | DONE |
 | [GL-038](docs/tasks.md#gl-038) | DONE |
-| [GL-039](docs/tasks.md#gl-039) | IN_PROGRESS |
+| [GL-039](docs/tasks.md#gl-039) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-039 / codex/gl-039
+- Completed — Published [localgit v1.1.1 for Linux x86_64](https://github.com/miladmoham1400/gitline/releases/tag/v1.1.1) with Debian, AppImage, Flatpak, and checksums. The release includes the local repository folder-picker fix from GL-038.
+- Verified — The stable Debian package upgraded from v1.1.0 in SDK-free Ubuntu 24.04. Real clicks opened two repositories through both controls. Debian, AppImage, and Flatpak repository smoke passed, and the public asset checksums and downloads were verified. See the [v1.1.1 verification report](docs/release-v1.1.1.md).
+- Next step — Continue from updated main when the next task is agreed.
+
+## Previous GL-038 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-038 / codex/gl-038
 - Completed — Added an in-app folder picker to the empty workspace button and Open repository when the path field is empty. Typed paths, Enter, and local file URLs use the same local repository opening flow. The chooser also accepts paths directly and returns keyboard focus on cancellation.
