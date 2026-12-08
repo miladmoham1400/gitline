@@ -13,12 +13,6 @@ on:
         description: Benchmark full Linux v6.12 commit history
         type: boolean
         default: false
-      linux_release_run:
-        description: Verified Linux package run ID for the v1.0.0 draft
-        type: string
-      linux_source_run:
-        description: Verified Linux corresponding-source run ID for the v1.0.0 draft
-        type: string
 
 permissions:
   contents: read
@@ -30,7 +24,6 @@ env:
 
 jobs:
   smoke:
-    if: github.event_name != 'workflow_dispatch' || inputs.linux_release_run == ''
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -250,6 +243,7 @@ jobs:
 
       - name: Smoke-test AppImage on Ubuntu without the SDK
         if: runner.os == 'Linux'
+        timeout-minutes: 8
         run: |
           docker run --rm -v "$PWD/build/package/localgit-x86_64.AppImage:/fixture/GitLane.AppImage:ro" \
             -v "$PWD/tests/smoke_repository.py:/fixture/smoke_repository.py:ro" ubuntu:24.04 bash -euc '
@@ -286,61 +280,3 @@ jobs:
           path: build/linux-corresponding-source/localgit-linux-corresponding-source.tar
           compression-level: 0
           if-no-files-found: error
-
-  stage-linux-release:
-    name: Stage verified Linux assets on the release draft
-    if: github.event_name == 'workflow_dispatch' && inputs.linux_release_run != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PACKAGE_RUN: ${{ inputs.linux_release_run }}
-      SOURCE_RUN: ${{ inputs.linux_source_run }}
-    steps:
-      - name: Check Flatpak verification and retrieve the locally verified AppImage
-        run: |
-          [[ $PACKAGE_RUN =~ ^[0-9]+$ && $SOURCE_RUN =~ ^[0-9]+$ ]]
-          gh release view v1.0.0 --json isDraft --jq '.isDraft' | grep -Fx true
-          gh api "repos/$GH_REPO/actions/runs/$PACKAGE_RUN/jobs" --jq '
-            .jobs[] | select(.name == "Linux x86_64") | [
-              .steps[] | select(.name == "Build and verify the Linux Flatpak candidate" or
-                .name == "Collect source for the Flatpak compatibility libraries" or
-                .name == "Store verified Flatpak candidate") | .conclusion
-            ] == ["success", "success", "success"]
-          ' | grep -Fx true
-          gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN/jobs" \
-            --jq '.jobs[] | select(.name == "Collect Linux corresponding source") | .conclusion' | grep -Fx success
-          gh release download v1.0.0 --pattern 'localgit-1.0.0-linux-x86_64.AppImage' --dir assets
-          cd assets
-          printf '%s  %s\n' e9a4e4dd40dcaaa5edbf65d687c10d36d28b0901c2e43dcb320461f713c87eaf \
-            localgit-1.0.0-linux-x86_64.AppImage | sha256sum --check
-      - name: Download verified Flatpak
-        uses: actions/download-artifact@v4
-        with:
-          name: localgit-linux-flatpak-candidate
-          path: candidate/flatpak
-          run-id: ${{ inputs.linux_release_run }}
-          github-token: ${{ github.token }}
-      - name: Download corresponding source
-        uses: actions/download-artifact@v4
-        with:
-          name: localgit-linux-corresponding-source
-          path: candidate/source
-          run-id: ${{ inputs.linux_source_run }}
-          github-token: ${{ github.token }}
-      - name: Check and upload release assets
-        run: |
-          mv candidate/flatpak/localgit-1.0.0-linux-x86_64.flatpak assets/
-          mv candidate/flatpak/localgit-flatpak-compatibility-source.tar assets/
-          mv candidate/source/localgit-linux-corresponding-source.tar assets/
-          mkdir source-check
-          tar -xf assets/localgit-linux-corresponding-source.tar -C source-check
-          (cd source-check && sha256sum --check SHA256SUMS)
-          cd assets
-          sha256sum localgit-* | tee SHA256SUMS.linux
-          cat SHA256SUMS.linux >> "$GITHUB_STEP_SUMMARY"
-          gh release upload v1.0.0 localgit-*.flatpak localgit-*.tar SHA256SUMS.linux

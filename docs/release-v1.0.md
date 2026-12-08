@@ -1,19 +1,19 @@
-# Linux v1.0 Candidate
+# Linux v1.0 Release Verification
 
 The release target is Linux x86_64. Milad selected **localgit** as the public name after finding a visual Git client already published as GitLane. The title, command-line version output, desktop entry, and Linux package names use localgit. The Flatpak ID is `io.github.miladmoham1400.localgit`. Internal settings and keychain identifiers retain their existing names for compatibility. A scoped GitHub search for desktop and GUI Git clients found no visual desktop client named localgit. It found two adjacent names, a CLI multi-clone tool and a portable Git host. Milad approved public visibility for the existing repository and its full history. Unauthenticated access to that repository was verified. [CLI project](https://github.com/natibek/localgit) · [Portable host project](https://github.com/Float314/localgit) · [Public repository](https://github.com/miladmoham1400/gitline) The renamed AppImage passed repository smoke and reports localgit 1.0.0. The renamed Flatpak bundle imported under the new ID. [Existing GitLane project](https://github.com/Siomkin/GitLane)
 
 ## Local artifacts
 
-Artifacts and the checksum manifest are under `build/gl033/localgit/artifacts/`. The binary reports version 1.0.0. Qt is 5.14.2, libgit2 is 1.9.7, and QtKeychain is 0.15.0. The Flatpak uses Freedesktop Platform 25.08 x86_64 and includes Git 2.54.0.
+The verified publication assets and checksum manifest are under `build/gl033/public-assets/`. The binary reports version 1.0.0. Qt is 5.14.2, libgit2 is 1.9.7, and QtKeychain is 0.15.0. The Flatpak uses Freedesktop Platform 25.08 x86_64 and includes Git 2.54.0.
 
 | Package | Download bytes | Extracted payload bytes | Verification |
 | --- | ---: | ---: | --- |
 | AppImage | 23,566,840 | 62,277,037 | Below the 25,165,824-byte download and 68,157,440-byte payload caps. |
-| Flatpak | 19,923,064 | 68,907,228 | Bundle imported into a fresh user installation. Flatpak reports 68,929,024 installed app bytes. Runtime transfer and installed size are separate. |
+| Flatpak | 20,294,312 | 70,458,671 | Built with SDK-compiled Git and verified in Freedesktop Platform 25.08. Runtime download and storage are separate. |
 
 The AppImage passed startup and repository smoke. The Ubuntu 24.04 X11 walkthrough used Git 2.43.0 and verified opening a repository, selecting a hunk, staging it, committing it, reviewing a verified recovery snapshot, and restoring the prior history with the staged change intact. Core reported 54 passing checks and Qt Quick reported 58. The separate GitLab HTTPS fixture exercised trusted and rejected certificates. The footer opens the existing releases page when selected.
 
-A clean Flatpak import verified metadata, the bundled Git executable, and the notice files. Complete application smoke inside the declared runtime before approving the Flatpak size baseline. The Flathub runtime install timed out while fetching a static delta, a direct object retry returned HTTP 403, and a 190-second retry without static deltas reached its time limit. Its partial cache remains under `build/gl033/flatpak-user/`. The locally exported Git executable was compiled on the build host. The Linux validation run builds Git in the target SDK, installs the resulting bundle, and exercises the application against synthetic repositories. Its results are pending. [Linux validation run](https://github.com/miladmoham1400/gitline/actions/runs/47674014573)
+The Linux CI run built Git in the target SDK and installed the final bundle in Freedesktop Platform 25.08. Repository smoke passed, and the sandbox verified HTTPS traffic from curl and bundled Git. The packaged X11 walkthrough also passed using a locally built Flatpak with the same application source and runtime. It opened a repository, staged and committed a hunk, and restored the prior history. The runtime alone uses 670,866,944 installed bytes on the local test machine, before optional extensions. The CI AppImage container step reached the job time limit, so the AppImage selected for publication is the exact artifact verified locally in the SDK-free Ubuntu 24.04 environment. The two optional HTTPS fixtures passed separately. [Linux package validation](https://github.com/miladmoham1400/gitline/actions/runs/47676505084) · [Corresponding-source validation](https://github.com/miladmoham1400/gitline/actions/runs/47674589558)
 
 ## Performance
 
