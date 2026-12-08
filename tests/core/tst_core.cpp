@@ -332,6 +332,169 @@ private slots:
         QCOMPARE(serve(transport, traversal).status, 0);
     }
 
+    void protectsReviewedRepositoryMaintenance()
+    {
+        using namespace gitlane;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto path = directory.path();
+        QDir repo(path);
+        QVERIFY(fixtureGit(path, {"init", "-b", "main"}));
+        QVERIFY(fixtureGit(path, {"config", "gc.reflogExpire", "now"}));
+        QVERIFY(fixtureGit(path, {"config", "gc.reflogExpireUnreachable", "now"}));
+        QVERIFY(fixtureGit(path, {"commit", "--allow-empty", "-m", "root"}));
+        QByteArray head;
+        QVERIFY(fixtureGit(path, {"rev-parse", "HEAD"}, &head));
+        QVERIFY(fixtureGit(path, {"commit", "--allow-empty", "-m", "reflog only"}));
+        QByteArray reflogOnly;
+        QVERIFY(fixtureGit(path, {"rev-parse", "HEAD"}, &reflogOnly));
+        QVERIFY(fixtureGit(path, {"reset", "--hard", QString::fromLatin1(head)}));
+        const auto gitDirectory = repo.filePath(".git");
+        const auto target = WriteTarget::fromPaths(path, gitDirectory, gitDirectory);
+        const auto git = QStandardPaths::findExecutable("git");
+        const auto object = [&](const QByteArray &id) {
+            return QDir(gitDirectory).filePath("objects/" + QString::fromLatin1(id.left(2) + '/' + id.mid(2)));
+        };
+        auto loose = [&](const QString &name, const QByteArray &data, QByteArray &id) {
+            QFile file(repo.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size())
+                return false;
+            file.close();
+            return fixtureGit(path, {"hash-object", "-w", name}, &id);
+        };
+        auto age = [](const QString &filePath) {
+            QFile file(filePath);
+            return file.open(QIODevice::ReadOnly) &&
+                file.setFileTime(QDateTime::currentDateTimeUtc().addDays(-60), QFileDevice::FileModificationTime);
+        };
+        QByteArray obsolete, recent, staged;
+        QVERIFY(loose("obsolete", "old candidate", obsolete));
+        QVERIFY(loose("recent", "new object", recent));
+        QVERIFY(loose("staged", "protected by the index", staged));
+        QVERIFY(fixtureGit(path, {"add", "staged"}));
+        QVERIFY(age(object(obsolete)));
+        QVERIFY(age(object(reflogOnly)));
+        QVERIFY(age(object(staged)));
+
+        const auto review = reviewMaintenance(target, git, "prune");
+        QCOMPARE(review.error, QString{});
+        QCOMPARE(review.objects, QStringList{QString::fromLatin1(obsolete)});
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+        WritePlan plan;
+        plan.requiresRecovery = false;
+        plan.maintenance = review;
+        GitWriteQueue writes;
+        QSignalSpy finished(&writes, &GitWriteQueue::finished);
+        auto result = [&] { return qvariant_cast<WriteResult>(finished.takeFirst().at(0)); };
+
+        QFile lock(QDir(gitDirectory).filePath("index.lock"));
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        lock.close();
+        writes.submit(target, git, plan);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(result().state, WriteState::HistoryPreflight);
+        QVERIFY(lock.remove());
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+
+        QTemporaryDir linked;
+        QVERIFY(fixtureGit(path, {"worktree", "add", "--detach", linked.path()}));
+        QCOMPARE(reviewMaintenance(target, git, "prune").error, QString("worktrees"));
+        QVERIFY(fixtureGit(path, {"worktree", "remove", linked.path()}));
+
+        // A newly reachable candidate invalidates the consent captured by the dry run.
+        QVERIFY(fixtureGit(path, {"update-ref", "refs/tags/guard", QString::fromLatin1(obsolete)}));
+        writes.submit(target, git, plan);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(result().state, WriteState::HistoryPreflight);
+        QVERIFY(fixtureGit(path, {"update-ref", "-d", "refs/tags/guard"}));
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+
+        QFile blockedBackup(QDir(gitDirectory).filePath("localgit-maintenance"));
+        QVERIFY(blockedBackup.open(QIODevice::WriteOnly));
+        blockedBackup.close();
+        writes.submit(target, git, plan);
+        QTRY_COMPARE(finished.size(), 1);
+        QCOMPARE(result().state, WriteState::Failed);
+        QVERIFY(blockedBackup.remove());
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+
+#ifdef Q_OS_LINUX
+        WritePlan hold;
+        hold.requiresRecovery = false;
+        hold.steps = {{{"-c", "alias.pause=!sleep 1", "pause"}, Refs, {}}};
+        const auto holdId = writes.submit(target, git, hold);
+        const auto cancelledId = writes.submit(target, git, plan);
+        writes.cancel(cancelledId);
+        QTRY_COMPARE(finished.size(), 2);
+        const auto cancelled = result();
+        QCOMPARE(cancelled.id, cancelledId);
+        QCOMPARE(cancelled.state, WriteState::Cancelled);
+        QCOMPARE(result().id, holdId);
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+
+        // Fail the post-prune check once. The original object must be restored.
+        QFile wrapper(repo.filePath("fixture-git"));
+        QVERIFY(wrapper.open(QIODevice::WriteOnly));
+        const auto script = QByteArray("#!/bin/sh\ncase \" $* \" in *' fsck '*)\n")
+            + "test -e '" + object(obsolete).toUtf8() + "' || exit 1 ;; esac\n"
+            + "exec '" + git.toUtf8() + "' \"$@\"\n";
+        QCOMPARE(wrapper.write(script), qint64(script.size()));
+        wrapper.close();
+        QVERIFY(wrapper.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        writes.submit(target, wrapper.fileName(), plan);
+        QTRY_COMPARE(finished.size(), 1);
+        const auto recovered = result();
+        QCOMPARE(recovered.state, WriteState::PartialFailure);
+        QVERIFY(!recovered.maintenanceBackup.isEmpty());
+        QVERIFY(QFileInfo::exists(object(obsolete)));
+#endif
+
+        writes.submit(target, git, plan);
+        QTRY_COMPARE(finished.size(), 1);
+        const auto pruned = result();
+        QCOMPARE(pruned.state, WriteState::Succeeded);
+        QVERIFY(!pruned.maintenanceBackup.isEmpty());
+        const QDir backup(QDir(gitDirectory).filePath("localgit-maintenance/" + pruned.maintenanceBackup));
+        QVERIFY(backup.exists("SHA256SUMS"));
+        QVERIFY(backup.exists("objects/" + QString::fromLatin1(obsolete.left(2) + '/' + obsolete.mid(2))));
+        QVERIFY(!QFileInfo::exists(object(obsolete)));
+        QFile reflog(QDir(gitDirectory).filePath("logs/HEAD"));
+        QVERIFY(reflog.open(QIODevice::ReadOnly));
+        const auto before = reflog.readAll();
+        reflog.close();
+
+        for (const auto &action : {QString("repack"), QString("gc")}) {
+            plan.maintenance = reviewMaintenance(target, git, action);
+            QVERIFY(plan.maintenance->error.isEmpty());
+            writes.submit(target, git, plan);
+            QTRY_COMPARE(finished.size(), 1);
+            QCOMPARE(result().state, WriteState::Succeeded);
+            for (const auto &id : {head, reflogOnly, recent, staged})
+                QVERIFY(fixtureGit(path, {"cat-file", "-e", QString::fromLatin1(id)}));
+            QVERIFY(fixtureGit(path, {"fsck", "--full", "--no-dangling"}));
+        }
+        QVERIFY(reflog.open(QIODevice::ReadOnly));
+        QCOMPARE(reflog.readAll(), before);
+
+        AppViewModel view;
+        view.initialize({path}, git);
+        QTRY_VERIFY(view.startupDone());
+        QTRY_COMPARE(view.repositoryState(), QString("repository"));
+        const auto maintenanceState = [&] {
+            return view.repositoryHealth().value("maintenance").toMap().value("state").toString();
+        };
+        view.reviewRepositoryMaintenance("gc");
+        QTRY_COMPARE(maintenanceState(), QString("ready"));
+        view.cancelRepositoryMaintenance();
+        QCOMPARE(maintenanceState(), QString{});
+        view.confirmRepositoryMaintenance();
+        QCOMPARE(maintenanceState(), QString{});
+        view.reviewRepositoryMaintenance("repack");
+        QTRY_COMPARE(maintenanceState(), QString("ready"));
+        view.confirmRepositoryMaintenance();
+        QTRY_COMPARE(maintenanceState(), QString("succeeded"));
+    }
+
     void inspectsRepositoryHealthWithoutPersistingSecrets()
     {
         using namespace gitlane;

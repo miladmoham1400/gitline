@@ -28,6 +28,10 @@ struct RepoSession
     quint64 toolsRequest = 0;
     QVariantMap tools;
     QVariantMap health;
+    QVariantMap maintenance;
+    std::optional<MaintenanceReview> maintenanceReview;
+    quint64 maintenanceRequest = 0;
+    quint64 maintenanceJob = 0;
     std::shared_ptr<std::atomic_bool> healthCancellation;
     bool writingRecovery = false;
     quint64 recoveryListing = 0;

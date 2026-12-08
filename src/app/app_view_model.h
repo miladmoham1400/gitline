@@ -123,6 +123,9 @@ public:
     Q_INVOKABLE void executeFlow(const QVariantMap &preview);
     Q_INVOKABLE void refreshRepositoryTools();
     Q_INVOKABLE void scanRepositoryHealth();
+    Q_INVOKABLE void reviewRepositoryMaintenance(const QString &action);
+    Q_INVOKABLE void confirmRepositoryMaintenance();
+    Q_INVOKABLE void cancelRepositoryMaintenance();
     QVariantMap repositoryHealth() const;
     Q_INVOKABLE void runRepositoryAction(const QString &action, const QString &value = {},
                                         const QString &option = {}, bool flag = false);

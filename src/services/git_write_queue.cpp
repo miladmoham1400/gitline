@@ -113,7 +113,7 @@ public:
     void submit(quint64 id, const WriteTarget &target, const QString &executable, const WritePlan &plan)
     {
         if (target.commonDirectory.isEmpty() || (!target.standalone && target.gitDirectory.isEmpty()) || target.directory.isEmpty()
-            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase && !plan.repositoryAction && !plan.split)
+            || executable.isEmpty() || (plan.steps.isEmpty() && !plan.history && !plan.conflict && !plan.conflictFinish && !plan.rebase && !plan.repositoryAction && !plan.split && !plan.maintenance)
             || ((plan.history || plan.conflict || plan.conflictFinish || plan.rebase || plan.split) && !plan.requiresRecovery)
             || std::any_of(plan.steps.begin(), plan.steps.end(), [](const WriteStep &step) {
                 return step.arguments.isEmpty() || !step.scopes || (step.scopes & ~All);
@@ -247,6 +247,32 @@ private:
                     != job.plan.requiresRecovery || !prepareRepositoryAction(job.target, job.executable, lane.current.plan))) {
                 deliver(job.target, {job.id, WriteState::HistoryPreflight});
                 continue;
+            }
+            if (job.plan.maintenance) {
+                GitRecovery recovery(job.target);
+                const auto lockPath = recovery.lockPath();
+                auto lock = std::make_unique<QLockFile>(lockPath);
+                lock->setStaleLockTime(0);
+                if (lockPath.isEmpty() || !lock->tryLock() ||
+                    !matchesMaintenanceReview(job.target, job.executable, *job.plan.maintenance)) {
+                    deliver(job.target, {job.id, WriteState::HistoryPreflight});
+                    continue;
+                }
+                if (job.plan.maintenance->action == "prune") {
+                    state(job.id, WriteState::Running);
+                    QString backup;
+                    const auto outcome = pruneReviewedObjects(job.target, job.executable, *job.plan.maintenance, backup);
+                    const auto value = outcome == PruneOutcome::Succeeded ? WriteState::Succeeded
+                        : outcome == PruneOutcome::RecoveryRequired ? WriteState::RecoveryRequired
+                        : outcome == PruneOutcome::Restored ? WriteState::PartialFailure : WriteState::Failed;
+                    deliver(job.target, {job.id, value, value == WriteState::Succeeded ? 1 : 0,
+                                         value == WriteState::Succeeded ? 0 : -1,
+                                         backup.isEmpty() ? 0u : unsigned(Refs), {}, backup});
+                    continue;
+                }
+                prepareMaintenanceSteps(lane.current.plan);
+                lane.recoveryLock = std::move(lock);
+                break;
             }
             if (!job.undo && !job.plan.requiresRecovery)
                 break;

@@ -238,6 +238,24 @@ AppViewModel::AppViewModel(QObject *parent) : QObject(parent), worker_(new Repos
     });
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::applyChangesWriteResult);
     connect(&writes_, &GitWriteQueue::finished, this, &AppViewModel::applyRemoteResult);
+    connect(&writes_, &GitWriteQueue::finished, this, [this](const WriteResult &result) {
+        auto session = std::find_if(sessions_.begin(), sessions_.end(), [&](const RepoSession &entry) {
+            return entry.maintenanceJob == result.id;
+        });
+        if (session == sessions_.end())
+            return;
+        session->maintenanceJob = 0;
+        session->maintenance = {
+            {"state", result.state == WriteState::Succeeded ? "succeeded"
+                : result.state == WriteState::Cancelled ? "cancelled"
+                : result.state == WriteState::HistoryPreflight ? "stale"
+                : result.state == WriteState::RecoveryRequired ? "recovery"
+                : result.state == WriteState::PartialFailure ? "partial" : "failed"},
+            {"backup", result.maintenanceBackup}
+        };
+        if (session->id == activeId_)
+            emit repositoryHealthChanged();
+    });
     connect(&writes_, &GitWriteQueue::repositoryChanged, this, [this](const WriteTarget &target, unsigned scopes) {
         for (const auto &session : sessions_)
             if (const auto affected = target.affectedScopes(session.writeTarget, scopes))
@@ -1684,7 +1702,12 @@ QVariantMap AppViewModel::repositoryTools() const
 QVariantMap AppViewModel::repositoryHealth() const
 {
     const auto *session = activeSession();
-    return session ? session->health : QVariantMap{};
+    if (!session)
+        return {};
+    auto result = session->health;
+    if (!session->maintenance.isEmpty())
+        result["maintenance"] = session->maintenance;
+    return result;
 }
 
 void AppViewModel::scanRepositoryHealth()
@@ -1710,6 +1733,68 @@ void AppViewModel::scanRepositoryHealth()
                 emit repositoryHealthChanged();
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
+}
+
+void AppViewModel::reviewRepositoryMaintenance(const QString &action)
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->snapshot || session->maintenanceJob)
+        return;
+    const auto request = ++session->maintenanceRequest;
+    session->maintenanceReview.reset();
+    session->maintenance = {{"state", "reviewing"}};
+    emit repositoryHealthChanged();
+    QMetaObject::invokeMethod(worker_, [this, target = session->writeTarget, git = writeGitExecutable_,
+                                        id = session->id, request, action] {
+        auto review = reviewMaintenance(target, git, action);
+        QMetaObject::invokeMethod(this, [this, id, request, review = std::move(review)] {
+            auto session = findSession(sessions_, id);
+            if (session == sessions_.end() || session->maintenanceRequest != request)
+                return;
+            const auto ready = review.error.isEmpty();
+            session->maintenance = {{"state", ready ? "ready" : "blocked"}, {"action", review.action},
+                                    {"error", review.error}, {"objects", review.objects},
+                                    {"cutoff", QDateTime::fromSecsSinceEpoch(review.cutoff).toLocalTime().toString(Qt::ISODate)}};
+            if (ready)
+                session->maintenanceReview = review;
+            if (id == activeId_)
+                emit repositoryHealthChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
+}
+
+void AppViewModel::confirmRepositoryMaintenance()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end() || !session->maintenanceReview || session->maintenanceJob)
+        return;
+    const auto &review = *session->maintenanceReview;
+    if (review.action == "prune" && review.objects.isEmpty())
+        return;
+    WritePlan plan;
+    plan.requiresRecovery = false;
+    plan.summary = tr("Repository maintenance");
+    plan.maintenance = review;
+    session->maintenanceReview.reset();
+    session->maintenance = {{"state", "running"}};
+    session->maintenanceJob = enqueueWrite(session->id, plan);
+    emit repositoryHealthChanged();
+}
+
+void AppViewModel::cancelRepositoryMaintenance()
+{
+    auto session = findSession(sessions_, activeId_);
+    if (session == sessions_.end())
+        return;
+    if (session->maintenanceJob) {
+        writes_.cancel(session->maintenanceJob);
+        session->maintenance = {{"state", "cancelling"}};
+    } else {
+        ++session->maintenanceRequest;
+        session->maintenanceReview.reset();
+        session->maintenance.clear();
+    }
+    emit repositoryHealthChanged();
 }
 
 void AppViewModel::refreshRepositoryTools()

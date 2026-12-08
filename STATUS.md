@@ -6,7 +6,7 @@ Planning last updated on 2026-12-08.
 - Active task — None
 - Current owner — Unassigned
 - Working branch — main
-- Next step — Plan the next turn from main. Linux v1.0 is published. Windows and macOS package delivery remain deferred.
+- Next step — Start only the next agreed task from updated main. Linux remains the active delivery platform.
 - Deferred release work — Windows and macOS delivery are deferred. [GL-034](docs/tasks.md#gl-034) tracks the Windows milestones.
 
 ## Task Status
@@ -50,9 +50,17 @@ TODO means work has not started. IN_PROGRESS means work is underway. BLOCKED mea
 | [GL-034](docs/tasks.md#gl-034) | TODO |
 | [GL-033](docs/tasks.md#gl-033) | DONE |
 | [GL-035](docs/tasks.md#gl-035) | TODO |
-| [GL-036](docs/tasks.md#gl-036) | TODO |
+| [GL-036](docs/tasks.md#gl-036) | DONE |
 
 ## Latest Handoff
+
+- Date / owner / task / branch — 2026-12-08 / Milad / GL-036 / codex/gl-036
+- Completed — Added independently reviewed repack, retention-preserving garbage collection, and backed-up loose-object pruning under **Repository tools → Health → Maintenance**. Operations use the common-directory write queue and check for linked worktrees and writer conflicts.
+- Verified — Linux Release build, full Core and Qt Quick suites, application and repository smoke, and the isolated maintenance workflow using Git 2.43.0. Checked live refs, index and reflog reachability, the object-age floor, a stale preview, queued cancellation, backup failure, and restoration after an injected post-prune integrity failure.
+- Scope — Prune removes only reviewed unreachable loose objects older than 30 days. Reflogs and packed unreachable objects are retained. External writers must be stopped before confirmation. See the [maintenance and recovery guide](docs/repository-health.md#reviewed-maintenance).
+- Next step — Begin only the next agreed task from updated main. The published v1.0 tag remains the previous release.
+
+## Previous GL-033 Handoff
 
 - Date / owner / task / branch — 2026-12-08 / Milad / GL-033 / codex/gl-033
 - Completed — Published [localgit v1.0.0 for Linux x86_64](https://github.com/miladmoham1400/gitline/releases/tag/v1.0.0) with AppImage, Flatpak, matching source archives, and SHA-256 checksums. The existing repository and history are public with Milad's approval.

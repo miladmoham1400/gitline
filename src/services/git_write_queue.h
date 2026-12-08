@@ -1,6 +1,7 @@
 #pragma once
 
 #include "git_recovery.h"
+#include "git_maintenance.h"
 #include "git_repository_tools.h"
 #include "git_conflict.h"
 #include "git_history.h"
@@ -77,6 +78,7 @@ struct WritePlan
     std::optional<RepositoryAction> repositoryAction = std::nullopt;
     QMap<QString, QString> referenceGuards = {};
     std::optional<SplitRequest> split = std::nullopt;
+    std::optional<MaintenanceReview> maintenance = std::nullopt;
 };
 
 struct WritePreview
@@ -108,6 +110,7 @@ struct WriteResult
     int exitCode = -1;
     unsigned affectedScopes = 0;
     QString recoveryId;
+    QString maintenanceBackup = {};
 };
 
 class GitWriteQueue final : public QObject
