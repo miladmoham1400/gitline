@@ -301,21 +301,23 @@ jobs:
       PACKAGE_RUN: ${{ inputs.linux_release_run }}
       SOURCE_RUN: ${{ inputs.linux_source_run }}
     steps:
-      - name: Check that the Linux jobs passed and the release is a draft
+      - name: Check Flatpak verification and retrieve the locally verified AppImage
         run: |
           [[ $PACKAGE_RUN =~ ^[0-9]+$ && $SOURCE_RUN =~ ^[0-9]+$ ]]
           gh release view v1.0.0 --json isDraft --jq '.isDraft' | grep -Fx true
-          gh api "repos/$GH_REPO/actions/runs/$PACKAGE_RUN/jobs" \
-            --jq '.jobs[] | select(.name == "Linux x86_64") | .conclusion' | grep -Fx success
+          gh api "repos/$GH_REPO/actions/runs/$PACKAGE_RUN/jobs" --jq '
+            .jobs[] | select(.name == "Linux x86_64") | [
+              .steps[] | select(.name == "Build and verify the Linux Flatpak candidate" or
+                .name == "Collect source for the Flatpak compatibility libraries" or
+                .name == "Store verified Flatpak candidate") | .conclusion
+            ] == ["success", "success", "success"]
+          ' | grep -Fx true
           gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN/jobs" \
             --jq '.jobs[] | select(.name == "Collect Linux corresponding source") | .conclusion' | grep -Fx success
-      - name: Download verified AppImage
-        uses: actions/download-artifact@v4
-        with:
-          name: gitlane-test-appimage
-          path: candidate/appimage
-          run-id: ${{ inputs.linux_release_run }}
-          github-token: ${{ github.token }}
+          gh release download v1.0.0 --pattern 'localgit-1.0.0-linux-x86_64.AppImage' --dir assets
+          cd assets
+          printf '%s  %s\n' e9a4e4dd40dcaaa5edbf65d687c10d36d28b0901c2e43dcb320461f713c87eaf \
+            localgit-1.0.0-linux-x86_64.AppImage | sha256sum --check
       - name: Download verified Flatpak
         uses: actions/download-artifact@v4
         with:
@@ -332,8 +334,6 @@ jobs:
           github-token: ${{ github.token }}
       - name: Check and upload release assets
         run: |
-          mkdir -p assets
-          mv candidate/appimage/localgit-x86_64.AppImage assets/localgit-1.0.0-linux-x86_64.AppImage
           mv candidate/flatpak/localgit-1.0.0-linux-x86_64.flatpak assets/
           mv candidate/flatpak/localgit-flatpak-compatibility-source.tar assets/
           mv candidate/source/localgit-linux-corresponding-source.tar assets/
@@ -343,4 +343,4 @@ jobs:
           cd assets
           sha256sum localgit-* | tee SHA256SUMS.linux
           cat SHA256SUMS.linux >> "$GITHUB_STEP_SUMMARY"
-          gh release upload v1.0.0 localgit-* SHA256SUMS.linux
+          gh release upload v1.0.0 localgit-*.flatpak localgit-*.tar SHA256SUMS.linux
